@@ -17,7 +17,7 @@ Codex Lab is a Windows toolkit for running builds and tests, reviewing logs, and
 
 Local tasks require Windows and PowerShell 7.4 or later. File validation and the self-test also require Python 3.11 or later. Local builds and log analysis work without Hyper-V or a second monitor.
 
-1. Download **Codex-Lab-0.1.0-rc1.zip** from [GitHub Releases](https://github.com/HITeNzOFF/Codex-Lab/releases/tag/v0.1.0-rc1).
+1. Download **Codex-Lab-0.1.0-rc2.zip** from [GitHub Releases](https://github.com/HITeNzOFF/Codex-Lab/releases/tag/v0.1.0-rc2).
 2. Extract the Codex-Lab folder to the Windows home directory.
 3. Run the following commands in PowerShell 7.
 
@@ -27,7 +27,7 @@ Set-Location "$HOME/Codex-Lab/outputs"
 ./Watch-Lab.ps1 -Local -Path . -Task 'PowerShell version' -Run { $PSVersionTable.PSVersion.ToString() } -Full
 ~~~
 
-If Python is outside PATH, Test-Local and Check-Lab accept the full path to python.exe through the -Python parameter.
+If automatic discovery fails, Test-Local and Check-Lab accept the full path to python.exe through the -Python parameter.
 
 ### Example workflow
 
@@ -51,7 +51,7 @@ Example request: `/lab Run the project tests locally and summarize any failures.
 
 ## File validation
 
-Check-Lab validates JSON and XML syntax in a selected project directory. It compares each scan with the previous one and reports added, modified, and removed files. Reports and cached results are stored under `%LOCALAPPDATA%/Codex-Lab/checks` by project ID. Reports can include file names and diagnostic messages. Errors, skipped files, and empty selections produce a nonzero exit status.
+Check-Lab validates JSON and XML syntax in a selected project directory. It compares each scan with the previous one and reports added, modified, and removed files. Use -Full to repeat validation without reusing successful results. Reports and cached results are stored under `%LOCALAPPDATA%/Codex-Lab/checks` by project ID. Reports can include file names and diagnostic messages. Errors, skipped files, and empty selections produce a nonzero exit status.
 
 Additional [game mod profiles](outputs/lab/mods.md) cover Skyrim and RimWorld. These checks cover file structure and selected headers. Runtime compatibility requires separate testing.
 
@@ -63,7 +63,7 @@ Additional [game mod profiles](outputs/lab/mods.md) cover Skyrim and RimWorld. T
 
 The guest integration requires a preconfigured Hyper-V VM named Codex-Lab, a second monitor, OpenSSH, ThreadJob, Debian with X11, a lab account, and the [guest scripts](outputs/desktop) configured under ~/.local/lab. The distribution excludes the VM image and guest installer.
 
-The private work directory next to outputs must contain labkey (SSH private key), lab_host (verified known_hosts entry for codex-lab), vm.id (VM GUID), and vm.mac (hyphenated adapter MAC address). Keep this directory private. Startup may require UAC approval. Hyper-V saves the VM state after five idle minutes.
+The private work directory next to outputs must contain labkey (SSH private key), lab_host (verified known_hosts entry for codex-lab), vm.id (VM GUID), and vm.mac (hyphenated adapter MAC address). Keep this directory private. Dashboard timestamps use the guest system time zone. Startup may require UAC approval. Hyper-V saves the VM state after five idle minutes.
 
 Start-Lab, Invoke-Lab, Panel-Lab, Watch-Lab without -Local, Check-Lab with -Guest, and Test-Checks require this environment. Guest checks transfer selected file contents or headers to the VM.
 

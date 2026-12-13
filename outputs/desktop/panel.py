@@ -26,4 +26,3 @@ if __name__=='__main__':
         archive()
         print(json.dumps([json.loads(f.read_text()) for f in sorted((root/'history').glob('*.json'),reverse=True)],ensure_ascii=False))
     else:print((root/'current.json').read_text())
-

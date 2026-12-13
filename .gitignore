@@ -1,0 +1,9 @@
+/work/
+*.zip
+*.zip.sha256
+__pycache__/
+*.pyc
+labkey*
+lab_host
+vm.id
+vm.mac

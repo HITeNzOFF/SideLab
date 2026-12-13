@@ -79,5 +79,3 @@ elif action in ('status','wait'):
             print(json.dumps(dict(job=name, state='running')))
             break
         time.sleep(2)
-
-

@@ -5,16 +5,16 @@ import json,time,base64,re,subprocess,os
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from datetime import datetime
-from zoneinfo import ZoneInfo
+
 root=Path.home()/'.local/lab'
 local=sys.argv[1]=='local'
 if local:
     root=Path(sys.argv[2])
     root.mkdir(parents=True,exist_ok=True)
-    tz=None
+
 else:
     import panel
-    tz=ZoneInfo('Asia/Yakutsk')
+
 start=time.time()
 state=dict(project='Codex Lab',profile='Debian',status='running',task='Preparing',errors=0,skip=0,
            count=0,done=0,changes=[],issues=[],lines=[],start=start,pid=os.getpid())
@@ -34,7 +34,7 @@ def log(msg,kind='info'):
     elif kind=='progress':pass
     elif kind in ('skip','error') or (sys.argv[1]=='live' and re.search(r'(?i)\b(error|fatal|failed|warning|exception|ошибка|предупреждение)\b',msg)):
         if len(samples)<5 and msg[:200] not in samples:samples.append(msg[:200])
-    state['lines']=(state['lines']+[[datetime.now(tz).strftime('%H:%M:%S'),kind,msg[:240]]])[-16:]
+    state['lines']=(state['lines']+[[datetime.now().strftime('%H:%M:%S'),kind,msg[:240]]])[-16:]
     save(len(state["lines"])<=3)
 def check(name,data):
     suffix=Path(name).suffix.lower()
@@ -178,11 +178,3 @@ finally:
             print(state['lines'][-2][2])
         if state['lines'] and state['lines'][-1][2] not in samples:print(state['lines'][-1][2])
 sys.exit({'ok':0,'error':1,'empty':2,'skip':3}[state['status']])
-
-
-
-
-
-
-
-

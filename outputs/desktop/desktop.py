@@ -2,10 +2,10 @@ import tkinter as tk
 from pathlib import Path
 import time,os,json,fcntl,re
 from datetime import datetime
-from zoneinfo import ZoneInfo
+
 home=Path.home()
 folder=home/'.local/lab'
-tz=ZoneInfo('Asia/Yakutsk')
+
 root=tk.Tk()
 root.title('Lab desktop')
 root.attributes('-type','desktop')
@@ -106,7 +106,7 @@ def draw(s):
         t(1096,288,'Changes',21,ink,'bold')
         t(1010,288,f"Files   {s['done']} / {s['count']}      Skipped   {s['skip']}      Errors   {s['errors']}",16,muted,'normal','e')
     elif s.get('start'):
-        stamp=datetime.fromtimestamp(s['start'],tz).strftime('Started at %H:%M:%S')
+        stamp=datetime.fromtimestamp(s['start']).strftime('Started at %H:%M:%S')
         for _,_,msg in reversed(s.get('lines',[])):
             step=re.match(r'^\s*(?:(?:Step|Этап)\s+)?(\d{1,7})\s*/\s*(\d{1,7})(?:\s|$)',msg)
             if step and 0<int(step[1])<=int(step[2]):
@@ -140,7 +140,7 @@ def draw(s):
             draw.history=list(recent())
         for i,item in enumerate(draw.history):
             y=348+i*37
-            stamp=datetime.fromtimestamp(item['start'],tz).strftime('%H:%M')
+            stamp=datetime.fromtimestamp(item['start']).strftime('%H:%M')
             dot(1100,y,{'ok':green,'error':red}.get(item['status'],accent),'data')
             t(1118,y,stamp,15,muted,'mono')
             t(1190,y,short(item.get('task',''),24),15,ink)
@@ -163,7 +163,7 @@ snapshot={}
 last=None
 def update():
     global prev,last,snapshot
-    now=datetime.now(tz)
+    now=datetime.now()
     c.itemconfigure(clock,text=now.strftime('%d.%m.%Y    %H:%M'))
     total,idle=cpu_ticks()
     load=max(0,1-(idle-prev[1])/max(1,total-prev[0]))
@@ -201,9 +201,3 @@ def update():
 update.previous=None
 update()
 root.mainloop()
-
-
-
-
-
-

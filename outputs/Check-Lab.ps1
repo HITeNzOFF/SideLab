@@ -1,5 +1,5 @@
-#requires -Version 7.4
-param([Parameter(Mandatory)][string]$Path,[ValidateSet('Auto','Skyrim','RimWorld','Files')][string]$Profile='Auto',[hashtable]$Originals=@{},[switch]$Guest,[string]$Python="python",[switch]$Full)
+﻿#requires -Version 7.4
+param([Parameter(Mandatory)][string]$Path,[ValidateSet('Auto','Skyrim','RimWorld','Files')][string]$Profile='Auto',[hashtable]$Originals=@{},[switch]$Guest,[string]$Python,[string]$ReportRoot,[switch]$Full)
 $ErrorActionPreference='Stop'
 $root=Get-Item -LiteralPath $Path
 if (!$root.PSIsContainer -or $root.Parent -eq $null -or $root.LinkType) { throw 'Choose a specific local project directory.' }
@@ -9,7 +9,8 @@ $options.AttributesToSkip='Hidden,System,ReparsePoint'
 $options.IgnoreInaccessible=$false
 $options.RecurseSubdirectories=$true
 $items=@($root.EnumerateFiles('*',$options) | Where-Object {
-    ($_.Extension -in '.esp','.esm','.esl','.psc','.xml','.json' -or
+    ($_.Extension -in '.xml','.json' -or
+      ($Profile -in 'Auto','Skyrim' -and $_.Extension -in '.esp','.esm','.esl','.psc') -or
       ($Profile -in 'Auto','Skyrim' -and ($_.Extension -in '.swf','.dll' -or $_.FullName -match '[\\/]translations[\\/][^\\/]+\.txt$'))) -and
     $_.FullName.Substring($base.Length) -notmatch '[\\/](node_modules|bin|obj|venv|dist|build|vendor|target|__pycache__)[\\/]|[\\/][^\\/]*(secret|credential|password|token|private.key|appsettings)[^\\/]*$'
 })
@@ -53,7 +54,9 @@ $feed={
     }
 }.GetNewClosure()
 if (!$Guest) {
-    $outDir=Join-Path $env:LOCALAPPDATA "Codex-Lab/checks/$id"
+    $Python=& "$PSScriptRoot/Resolve-Python.ps1" -Python $Python
+    if (!$ReportRoot) {$ReportRoot=Join-Path $env:LOCALAPPDATA 'Codex-Lab/checks'}
+    $outDir=Join-Path $ReportRoot $id
     $flags=@(if ($Full) {'--full'})
     $mutex=[Threading.Mutex]::new($false,"Local\LabCheck$id")
     try {
@@ -68,7 +71,3 @@ if (!$Guest) {
     return
 }
 & "$PSScriptRoot/Invoke-Lab.ps1" -Task "File validation · $Profile" -Feed $feed -Command ("python3 ~/.local/lab/session.py check"+$(if ($Full) {" --full"}))
-
-
-
-

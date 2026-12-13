@@ -2,5 +2,3 @@
 xrandr --output Virtual-1 --mode 1920x1080
 xsetroot -solid '#0e1116'
 sh "$HOME/.local/lab/start" &
-
-
