@@ -33,7 +33,7 @@ foreach ($count in 1,2) {
     }
     $focus=[FocusCheck]::GetForegroundWindow()
     $cursor=[Windows.Forms.Cursor]::Position
-    $viewers=@(Get-Process pwsh,vmconnect -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Codex-Lab *' -or $_.MainWindowTitle -eq 'Codex Lab — View' } | Select-Object -ExpandProperty MainWindowHandle)
+    $viewers=@(Get-Process pwsh,vmconnect -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like 'Codex-Lab *' -or $_.MainWindowTitle -eq 'SideLab — View' } | Select-Object -ExpandProperty MainWindowHandle)
     $samples=$changes=$moves=$viewerActivations=0
     try {
         do {
@@ -47,7 +47,7 @@ foreach ($count in 1,2) {
             $samples++
         } while ($jobs.State -contains 'Running' -or $jobs.State -contains 'NotStarted')
         $lines=@($jobs | Receive-Job)
-        if (@(Get-Process pwsh | Where-Object MainWindowTitle -eq 'Codex Lab — View').Count -ne 1) { throw 'Expected one Lab viewer' }
+        if (@(Get-Process pwsh | Where-Object MainWindowTitle -eq 'SideLab — View').Count -ne 1) { throw 'Expected one Lab viewer' }
         $lines
         if (@($lines -match '^pass ').Count -ne $count) { throw 'Input mismatch' }
         $order=$lines | Sort-Object { [long]($_.Split(' ')[2]) } | ForEach-Object { $_.Split(' ')[0] }

@@ -1,4 +1,4 @@
-﻿param([switch]$Check,[ipaddress]$Address,[int]$GuardId,[long]$Window,[int]$ProcessId,[ValidateRange(1,300)][int]$Seconds=15)
+﻿param([switch]$Check,[ValidateRange(1,5)][int]$FrameSeconds=1,[ipaddress]$Address,[int]$GuardId,[long]$Window,[int]$ProcessId,[ValidateRange(1,300)][int]$Seconds=15)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -ReferencedAssemblies ((Get-ChildItem "$PSHOME/ref/*.dll").FullName + @("System.Windows.Forms","System.Windows.Forms.Primitives","System.Drawing.Common","System.Private.Windows.Core","System.Private.Windows.GdiPlus")) -TypeDefinition @"
@@ -57,9 +57,9 @@ if ($Window) {
 if (!$Address -or !$GuardId) { throw "Use Start-Lab.ps1" }
 }
 $form=[LabScreen]::new()
-$form.Text='Codex Lab — View'
+$form.Text='SideLab — View'
 if ($Window) {
-    $form.Text='Codex Lab — Preview'
+    $form.Text='SideLab — Preview'
     $form.ShowInTaskbar=$false
 }
 $form.FormBorderStyle='None'
@@ -76,7 +76,7 @@ if (!$Window) {
     $psi.CreateNoWindow=$true
     $psi.RedirectStandardOutput=$true
     $psi.WorkingDirectory=$work
-    $cmd='export DISPLAY=:0 XAUTHORITY=/home/lab/.Xauthority; while :; do scrot --format jpg -q 92 -o - | base64 -w0 || break; echo; sleep 1; done'
+    $cmd='export DISPLAY=:0 XAUTHORITY=/home/lab/.Xauthority; while :; do scrot --format jpg -q 92 -o - | base64 -w0 || break; echo; sleep ' + $FrameSeconds + '; done'
     foreach ($arg in @('-n','-i','./labkey','-o','IdentitiesOnly=yes','-o','BatchMode=yes','-o','ConnectTimeout=5','-o','HostKeyAlias=codex-lab','-o','UserKnownHostsFile=./lab_host','-o','StrictHostKeyChecking=yes',"lab@$Address",$cmd)) { $psi.ArgumentList.Add($arg) }
     $stream=[Diagnostics.Process]::Start($psi)
     $form.BackgroundImageLayout='Zoom'
@@ -129,9 +129,3 @@ if ($Window) {
 }
 if($Check){$form.Dispose(); return}
 [Windows.Forms.Application]::Run($form)
-
-
-
-
-
-

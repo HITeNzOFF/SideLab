@@ -1,4 +1,4 @@
-﻿param([switch]$Check,[string]$Lease,[guid]$VmId)
+﻿param([switch]$Check,[string]$Lease,[guid]$VmId,[ValidateRange(1,120)][int]$IdleMinutes=5)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $display = [Windows.Forms.Screen]::AllScreens | Where-Object { !$_.Primary } | Select-Object -First 1
@@ -30,7 +30,7 @@ while ($true) {
         if ($vm.State -in 'Off','Saved','Paused') { Start-LabGuest }
     }
     if ($retry -gt [datetime]::UtcNow) { continue }
-    if (([DateTime]::UtcNow-$stamp).TotalSeconds -lt 300) { continue }
+    if (([DateTime]::UtcNow-$stamp).TotalMinutes -lt $IdleMinutes) { continue }
     # Shared handles protect even silent and concurrent commands. Hold exclusive access through save.
     try { $idle=[IO.File]::Open($Lease,'Open','Read','None') }
     catch [IO.IOException] { continue }

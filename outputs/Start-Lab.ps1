@@ -1,4 +1,4 @@
-param([switch]$PassThru)
+﻿param([switch]$PassThru)
 $ErrorActionPreference='Stop'
 $work=Join-Path (Split-Path $PSScriptRoot) work
 foreach ($file in 'labkey','lab_host','vm.id','vm.mac') {
@@ -7,6 +7,21 @@ foreach ($file in 'labkey','lab_host','vm.id','vm.mac') {
 $vmId=[guid]::Parse((Get-Content "$work/vm.id" -Raw).Trim()).ToString()
 $mac=(Get-Content "$work/vm.mac" -Raw).Trim()
 if ($mac -notmatch '^[0-9a-f]{2}(-[0-9a-f]{2}){5}$') {throw 'Invalid VM MAC'}
+$idleMinutes=5
+$frameSeconds=1
+if (Test-Path -LiteralPath "$work/display.json") {
+    $settings=Get-Content -LiteralPath "$work/display.json" -Raw | ConvertFrom-Json -AsHashtable
+    if ($settings -isnot [hashtable]) {throw 'Expected display settings object'}
+    foreach ($key in $settings.Keys) {
+        $v=$settings[$key]
+        if ($v -isnot [long] -and $v -isnot [int]) {throw "Expected integer for $key"}
+        switch ($key) {
+            idleMinutes {if ($v -lt 1 -or $v -gt 120) {throw 'idleMinutes must be 1..120'}; $idleMinutes=$v}
+            frameSeconds {if ($v -lt 1 -or $v -gt 5) {throw 'frameSeconds must be 1..5'}; $frameSeconds=$v}
+            default {throw "Unknown display setting $key"}
+        }
+    }
+}
 $lease="$work\lab.active"
 $session="$work\lab.session"
 $mutex=[Threading.Mutex]::new($false,'Local\CodexLabLaunch')
@@ -37,7 +52,7 @@ try {
     $newSession=!$guard
     if (!$guard) {
         $source=Get-Content -LiteralPath "$PSScriptRoot/Show-Lab.ps1" -Raw
-        $source="& { $source } -VmId '$vmId' -Lease '$($lease.Replace("'","''"))'"
+        $source="& { $source } -IdleMinutes $idleMinutes -VmId '$vmId' -Lease '$($lease.Replace("'","''"))'"
         $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($source))
         $guard=Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $encoded" -WindowStyle Hidden -Verb RunAs -PassThru
         Set-Content -LiteralPath $session -Value $guard.Id,$guard.StartTime.Ticks
@@ -74,16 +89,16 @@ public class LabViewWindow {
 }
 "@
     }
-    $viewer=Get-Process pwsh | Where-Object MainWindowTitle -eq 'Codex Lab — View' | Select-Object -First 1
+    $viewer=Get-Process pwsh | Where-Object MainWindowTitle -eq 'SideLab — View' | Select-Object -First 1
     if (!$viewer) {
-        $viewer=Start-Process (Get-Process -Id $PID).Path -WindowStyle Hidden -ArgumentList "-NoProfile -File `"$PSScriptRoot\View-Lab.ps1`" -Address $($ip[0]) -GuardId $($guard.Id)" -PassThru
+        $viewer=Start-Process (Get-Process -Id $PID).Path -WindowStyle Hidden -ArgumentList "-NoProfile -File `"$PSScriptRoot\View-Lab.ps1`" -Address $($ip[0]) -GuardId $($guard.Id) -FrameSeconds $frameSeconds" -PassThru
         for ($i=0; $i -lt 100; $i++) {
             Start-Sleep -Milliseconds 200
             $viewer.Refresh()
-            if ($viewer.HasExited -or $viewer.MainWindowTitle -eq 'Codex Lab — View') { break }
+            if ($viewer.HasExited -or $viewer.MainWindowTitle -eq 'SideLab — View') { break }
         }
     }
-    if ($viewer.HasExited -or $viewer.MainWindowTitle -ne 'Codex Lab — View') { throw 'Lab viewer unavailable' }
+    if ($viewer.HasExited -or $viewer.MainWindowTitle -ne 'SideLab — View') { throw 'Lab viewer unavailable' }
     $h=$viewer.MainWindowHandle
     if ([LabViewWindow]::IsIconic($h)) { [void][LabViewWindow]::ShowWindowAsync($h,4) }
     if (![LabViewWindow]::SetWindowPos($h,[IntPtr]::Zero,0,0,0,0,0x53)) { throw 'Cannot show Lab viewer' }
@@ -96,8 +111,3 @@ public class LabViewWindow {
     if ($locked) { $mutex.ReleaseMutex() }
     $mutex.Dispose()
 }
-
-
-
-
-

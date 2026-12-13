@@ -16,7 +16,7 @@ else:
     import panel
 
 start=time.time()
-state=dict(project='Codex Lab',profile='Debian',status='running',task='Preparing',errors=0,skip=0,
+state=dict(project='SideLab',profile='Debian',status='running',task='Preparing',errors=0,skip=0,
            count=0,done=0,changes=[],issues=[],lines=[],start=start,pid=os.getpid())
 last=0
 def save(force=False):

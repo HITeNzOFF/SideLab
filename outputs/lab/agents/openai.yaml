@@ -1,4 +1,4 @@
 interface:
-  display_name: "Codex Lab"
+  display_name: "SideLab"
   short_description: "Project builds, tests, logs, and window diagnostics"
   default_prompt: "Use $lab to run local project checks and summarize the results."

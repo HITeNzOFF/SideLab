@@ -12,6 +12,9 @@ root.attributes('-type','desktop')
 scale=min(root.winfo_screenwidth()/1600,root.winfo_screenheight()/900)
 root.geometry(f'{round(1600*scale)}x{round(900*scale)}+0+0')
 bg,ink,muted,rule,accent,green,red='#0e0f11','#e3e5e9','#a1a5ae','#2b2d32','#b4bbf7','#91c9ac','#f09d97'
+custom=os.getenv('SIDELAB_ACCENT','')
+if re.fullmatch(r'#[0-9a-fA-F]{6}',custom):
+    accent=custom
 c=tk.Canvas(root,bg=bg,highlightthickness=0)
 c.pack(fill='both',expand=True)
 def txt(x,y,val,size=17,col=ink,weight='normal',anchor='w',tag='base'):
@@ -29,7 +32,7 @@ def dot(x,y,col,tag='base'):
 for j in range(3):
     x=79+j*9
     c.create_line(x,63,x+9,43,fill=['#777b92','#afb6de','#e4e6f4'][j],width=5,capstyle='round')
-txt(133,53,'Codex Lab',24,ink,'bold')
+txt(133,53,'SideLab',24,ink,'bold')
 line(276,42,276,65)
 dot(309,54,green)
 txt(328,54,'Debian 13',16,muted)
@@ -83,7 +86,7 @@ def draw(s):
     c.delete('data')
     status=s.get('status','idle')
     label,col={'idle':('Idle',muted),'running':('Running',accent),'ok':('Completed',green),'error':('Failed',red),'skip':('Files skipped',accent),'empty':('No files',accent),'stop':('Stopped',red)}[status]
-    name=s.get('project','Codex Lab')
+    name=s.get('project','SideLab')
     t(117,158,short(name,40),34,ink,'bold')
     task=s.get('task','No active tasks')
     t(119,203,short(s.get('profile','Debian')+'   /   '+task,72),17,muted)
@@ -191,7 +194,7 @@ def update():
     if busy and s.get('status')!='running' and time.time()-s.get('end',0)>1:
         try:title=(home/'.lab-task').read_text().strip()
         except OSError:title=''
-        s=dict(task=title,status='running',project='Codex Lab')
+        s=dict(task=title,status='running',project='SideLab')
     if s.get('status')=='running':s['tick']=int(time.time())
     if s!=update.previous:
         draw(s)

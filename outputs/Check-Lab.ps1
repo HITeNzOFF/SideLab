@@ -1,5 +1,5 @@
 ﻿#requires -Version 7.4
-param([Parameter(Mandatory)][string]$Path,[ValidateSet('Auto','Skyrim','RimWorld','Files')][string]$Profile='Auto',[hashtable]$Originals=@{},[switch]$Guest,[string]$Python,[string]$ReportRoot,[switch]$Full)
+param([Parameter(Mandatory)][string]$Path,[ValidateSet('Auto','Skyrim','RimWorld','Files')][string]$Profile='Auto',[hashtable]$Originals=@{},[switch]$Guest,[string]$Python,[string]$ReportRoot,[string]$SummaryFile,[switch]$Full)
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$false # Inspect expected nonzero exit codes explicitly.
 $root=Get-Item -LiteralPath $Path
@@ -63,7 +63,12 @@ if (!$Guest) {
     try {
         try {$locked=$mutex.WaitOne(0)} catch [Threading.AbandonedMutexException] {$locked=$true}
         if (!$locked) {throw 'Already checking this project'}
+        $current=Join-Path $outDir 'current.json'
+        $before=if (Test-Path -LiteralPath $current) {(Get-Item -LiteralPath $current).LastWriteTimeUtc}
         & $feed | & $Python -E -s -X utf8 -B "$PSScriptRoot/desktop/session.py" local $outDir @flags
+        if ($SummaryFile -and (Test-Path -LiteralPath $current) -and (Get-Item -LiteralPath $current).LastWriteTimeUtc -ne $before) {
+            [IO.File]::Copy($current,$SummaryFile,$false)
+        }
         if ($LASTEXITCODE) {throw "Check failed ($LASTEXITCODE): $outDir"}
     } finally {
         if ($locked) {$mutex.ReleaseMutex()}
