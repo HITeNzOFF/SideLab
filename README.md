@@ -89,7 +89,7 @@ Start-Lab, Invoke-Lab, Panel-Lab, Watch-Lab without -Local, Check-Lab with -Gues
 ## Personalize SideLab
 
 - Give each workspace a different [MCP configuration](bridge/README.md) with its own aliases, profiles, timeout and output limits.
-- Open **Settings.cmd** or right-click the viewer to configure display. Auto uses the second monitor when present and Compact on one screen. Second falls back to Window. Window is resizable. Compact starts in the bottom right. Headless skips the viewer. Close an existing viewer to apply changes at next launch.
+- Click the gear in the guest viewer, press Ctrl+, in a viewer, or open **Settings.cmd**. Auto uses the second monitor when present and Compact on one screen. Second falls back to Window. Window is resizable. Compact starts in the bottom right. Headless skips the viewer. Mode changes apply to running viewers. Headless closes the viewer only. Start a new preview after leaving Headless.
 - Example work/display.json for the VM and separate-desktop preview: {"mode":"Auto","idleMinutes":10,"frameSeconds":2}. Idle time accepts 1–120 minutes and frame delay accepts 1–5 seconds. Defaults are 5 and 1. Changes apply on the next session.
 - Set SIDELAB_ACCENT to a six-digit hex color such as "#91c9ac" in the guest launcher environment before starting the dashboard.
 - Upgrading from Codex Lab? Keep the existing private work folder and VM name. Point the skill at the new outputs folder. Refresh the guest scripts separately if using the VM.

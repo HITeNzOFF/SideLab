@@ -38,6 +38,29 @@ try {
         $expected=if ($mode -eq 'Auto') {'Compact'} elseif ($mode -eq 'Second') {'Window'} else {$mode}
         if (!$single.screen.Primary -or $single.mode -ne $expected -or ($dual.screen.Primary -eq ($mode -in 'Auto','Second'))) {throw "Mode failure $mode"}
     }
+    & {
+        $settingsScript="$out/Display-Lab.ps1"
+        $settingsFile="$work/display.json"
+        foreach ($scriptName in 'Display','View') {
+            $ast=[Management.Automation.Language.Parser]::ParseFile("$out/$scriptName-Lab.ps1",[ref]$null,[ref]$null)
+            foreach ($fn in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Set-LabLayout','Update-LabLayout','Save-LabDisplay'},$false)) {
+                Set-Item -Path "Function:$($fn.Name)" -Value $fn.Body.GetScriptBlock()
+            }
+        }
+        $form=[Windows.Forms.Form]::new()
+        try {
+            $script:display=& $settingsScript
+            foreach ($choice in 'Window','Compact','Headless') {
+                Save-LabDisplay $settingsFile @{mode=$choice;frameSeconds=3;idleMinutes=8}
+                $script:stamp=[datetime]::MinValue
+                Update-LabLayout
+                if ($script:display.mode -ne $choice -or $script:display.frameSeconds -ne 3 -or $script:display.idleMinutes -ne 8) {throw 'Save failed'}
+                if ($choice -eq 'Compact' -and $form.ClientSize.Width -ne 480) {throw 'Resize failed'}
+            }
+            if (!$form.IsDisposed) {throw 'Viewer still open'}
+        } finally {$form.Dispose()}
+    }
+    'PASS save, compact resize, headless close'
     'PASS one and two monitors, five modes'
     'PASS client settings, no overwrite, invalid display interval'
 } finally {

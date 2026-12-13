@@ -1,6 +1,9 @@
 param([ValidatePattern('^CodexLab_[0-9a-f]{32}\z')][string]$Desktop,[switch]$Check,[ValidateRange(1,5)][int]$FrameSeconds=1,[ipaddress]$Address,[int]$GuardId,[long]$Window,[int]$ProcessId,[ValidateRange(1,300)][int]$Seconds=15)
 $ErrorActionPreference='Stop'
-$display=& "$PSScriptRoot/Display-Lab.ps1"
+$settingsScript="$PSScriptRoot/Display-Lab.ps1"
+$settingsFile=Join-Path (Split-Path (Split-Path $settingsScript)) 'work/display.json'
+$script:stamp=[IO.File]::GetLastWriteTimeUtc($settingsFile)
+$display=& $settingsScript
 if ($display.mode -eq 'Headless') {return}
 if (!$PSBoundParameters.ContainsKey('FrameSeconds')) {$FrameSeconds=$display.frameSeconds}
 $screen=$display.screen
@@ -71,35 +74,46 @@ if ($Window) {
     $form.Text='SideLab — Preview'
 }
 $form.StartPosition='Manual'
-if ($display.mode -eq 'Second') {
-    $monitorTimer=[Windows.Forms.Timer]::new()
-    $monitorTimer.Interval=1000
-    $monitorTimer.Add_Tick({
-        if ($screen.DeviceName -notin [Windows.Forms.Screen]::AllScreens.DeviceName) {$form.Close()}
-    })
-    $form.Add_Disposed({$monitorTimer.Dispose()})
-    if (!$Check) {$monitorTimer.Start()}
-    $form.FormBorderStyle='None'
-    $form.Bounds=$screen.Bounds
-    if ($Window) {$form.ShowInTaskbar=$false}
-} else {
-    $r=$screen.WorkingArea
-    $compact=$display.mode -eq 'Compact'
-    $width=if ($compact) {480} else {1080}
-    $width=[Math]::Min($width,[Math]::Min($r.Width-48,[int](($r.Height-80)*16/9)))
-    $form.ClientSize=[Drawing.Size]::new($width,[int]($width*9/16))
-    if ($compact) {
-        $form.Location=[Drawing.Point]::new(($r.Right-$form.Width-12),($r.Bottom-$form.Height-12))
+function Set-LabLayout {
+    param($display)
+    $screen=$display.screen
+    if ($display.mode -eq 'Headless') {$form.Close();return}
+    if ($form.WindowState -eq 'Maximized') {$form.WindowState='Normal'}
+    if ($display.mode -eq 'Second') {
+        $form.FormBorderStyle='None'
+        $form.Bounds=$screen.Bounds
     } else {
-        $form.Location=[Drawing.Point]::new(($r.Left+($r.Width-$form.Width)/2),($r.Top+($r.Height-$form.Height)/2))
+        $form.FormBorderStyle='Sizable'
+        $r=$screen.WorkingArea
+        $compact=$display.mode -eq 'Compact'
+        $width=if ($compact) {480} else {1080}
+        $width=[Math]::Min($width,[Math]::Min($r.Width-48,[int](($r.Height-80)*16/9)))
+        $form.ClientSize=[Drawing.Size]::new($width,[int]($width*9/16))
+        if ($compact) {
+            $form.Location=[Drawing.Point]::new(($r.Right-$form.Width-12),($r.Bottom-$form.Height-12))
+        } else {
+            $form.Location=[Drawing.Point]::new(($r.Left+($r.Width-$form.Width)/2),($r.Top+($r.Height-$form.Height)/2))
+        }
     }
 }
-if ($Check -and !$Window -and !$Address) {
-    try {
-        if (!$screen.Bounds.Contains($form.Bounds)) {throw 'Viewer outside screen'}
-        return $display.mode
-    } finally {$form.Dispose()}
+if ($Window -and $display.mode -eq 'Second') {$form.ShowInTaskbar=$false}
+Set-LabLayout $display
+$monitorTimer=[Windows.Forms.Timer]::new()
+$monitorTimer.Interval=1000
+function Update-LabLayout {
+    $stamp=[IO.File]::GetLastWriteTimeUtc($settingsFile)
+    if ($script:stamp -eq $stamp -and $script:screen.DeviceName -in [Windows.Forms.Screen]::AllScreens.DeviceName) {return}
+    try {$next=& $settingsScript} catch {return}
+    $script:stamp=$stamp
+    if ($next.mode -ne $script:display.mode -or $next.screen.DeviceName -ne $script:screen.DeviceName) {
+        $script:display=$next
+        $script:screen=$next.screen
+        Set-LabLayout $next
+    }
 }
+$monitorTimer.Add_Tick({Update-LabLayout})
+$form.Add_Disposed({$monitorTimer.Dispose()})
+if (!$Check) {$monitorTimer.Start()}
 $menu=[Windows.Forms.ContextMenuStrip]::new()
 $menu.BackColor=[Drawing.Color]::FromArgb(32,33,38)
 $menu.ForeColor=[Drawing.Color]::Gainsboro
@@ -110,12 +124,40 @@ if ((Get-UICulture).TwoLetterISOLanguageName -eq 'ru') {
     $settingsText='Настройки'
     $closeText='Закрыть просмотр    Esc'
 }
-$menu.Items.Add($settingsText).Add_Click({ & "$PSScriptRoot/Display-Lab.ps1" -Edit })
+function Show-LabSettings {
+    $monitorTimer.Stop()
+    try { & $settingsScript -Edit -Owner $form }
+    finally {if (!$form.IsDisposed) {$monitorTimer.Start(); Update-LabLayout}}
+}
+$menu.Items.Add($settingsText+"    Ctrl+,").Add_Click({Show-LabSettings})
+if (!$Window -or $Desktop) {
+    $gear=[Windows.Forms.Button]::new()
+    $gear.AccessibleName=$settingsText
+    $gear.Text=[char]0x2699
+    $gear.Font=[Drawing.Font]::new('Segoe UI Symbol',15)
+    $gear.FlatStyle='Flat'
+    $gear.FlatAppearance.BorderSize=0
+    $gear.BackColor=[Drawing.Color]::FromArgb(28,30,34)
+    $gear.ForeColor=[Drawing.Color]::Gainsboro
+    $gear.SetBounds(($form.ClientSize.Width-48),8,40,38)
+    $gear.Anchor='Top,Right'
+    $gear.Add_Click({Show-LabSettings})
+    $form.Controls.Add($gear)
+}
 $menu.Items.Add($closeText).Add_Click({ $form.Close() })
 $form.ContextMenuStrip=$menu
+if ($Check -and !$Window -and !$Address) {
+    try {
+        if (!$screen.Bounds.Contains($form.Bounds) -or !$gear.AccessibleName) {throw 'Invalid viewer layout'}
+        return $display.mode
+    } finally {$form.Dispose()}
+}
 $form.BackColor=[Drawing.Color]::Black
 $form.KeyPreview=$true
-$form.Add_KeyDown({if($_.KeyCode -eq 'Escape'){$form.Close()}})
+$form.Add_KeyDown({
+    if ($_.KeyCode -eq 'Escape') {$form.Close()}
+    if ($_.Control -and $_.KeyCode -eq 'Oemcomma') {$_.SuppressKeyPress=$true; Show-LabSettings}
+})
 if (!$Window -or $Desktop) {
     if ($Desktop) {
         $id=[guid]::NewGuid().ToString('N')

@@ -1,5 +1,5 @@
 param([switch]$Edit,[switch]$Check,[string]$File=(Join-Path (Split-Path $PSScriptRoot) 'work/display.json'),
-      [object[]]$Screens)
+      [object[]]$Screens,[object]$Owner)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 if (!$Screens) {$Screens=[Windows.Forms.Screen]::AllScreens}
@@ -26,13 +26,22 @@ if (Test-Path -LiteralPath $File) {
         $cfg[$key]=$v
     }
 }
+function Save-LabDisplay {
+    param($File,$cfg)
+    [void][IO.Directory]::CreateDirectory((Split-Path $File))
+    $tmp="$File.$([guid]::NewGuid()).tmp"
+    try {
+        $cfg | ConvertTo-Json | Set-Content -LiteralPath $tmp -Encoding utf8NoBOM
+        [IO.File]::Move($tmp,$File,$true)
+    } finally { [IO.File]::Delete($tmp) }
+}
 if ($Edit) {
     $ru=(Get-UICulture).TwoLetterISOLanguageName -eq 'ru'
     $form=[Windows.Forms.Form]::new()
     $form.Text='SideLab   /   Display'
     $form.ClientSize=[Drawing.Size]::new(486,306)
     $form.FormBorderStyle='FixedDialog'
-    $form.StartPosition='CenterScreen'
+    $form.StartPosition=if ($Owner) {'CenterParent'} else {'CenterScreen'}
     $form.MaximizeBox=$false
     $form.BackColor=[Drawing.Color]::FromArgb(24,25,29)
     $form.ForeColor=[Drawing.Color]::Gainsboro
@@ -58,11 +67,12 @@ if ($Edit) {
     $idle=Add-LabField NumericUpDown '' 352 138 110
     $frame.Minimum=1;$frame.Maximum=5;$frame.Value=$cfg.frameSeconds
     $idle.Minimum=1;$idle.Maximum=120;$idle.Value=$cfg.idleMinutes
-    $null=Add-LabField Label 'Changes apply to new viewers and VM sessions.' 24 194 440
+    $null=Add-LabField Label 'Mode applies now. Timers apply next session.' 24 194 440
     $save=Add-LabField Button 'Save' 342 246 120
     $save.DialogResult='OK'
     $cancel=Add-LabField Button 'Cancel' 210 246 120
     $cancel.DialogResult='Cancel'
+    $form.AcceptButton=$save
     $form.CancelButton=$cancel
     if ($ru) {
         $form.Text='SideLab   /   Настройки'
@@ -72,7 +82,7 @@ if ($Edit) {
         $mode.SelectedIndex=$modes.IndexOf($cfg.mode)
         $form.Controls[2].Text='Интервал между кадрами, с'
         $form.Controls[3].Text='Сон ВМ после простоя, мин'
-        $form.Controls[6].Text='Настройки действуют со следующего запуска.'
+        $form.Controls[6].Text='Режим меняется сразу, таймеры — при запуске.'
         $save.Text='Сохранить'
         $cancel.Text='Отмена'
     }
@@ -87,14 +97,12 @@ if ($Edit) {
             if ($mode.SelectedIndex -lt 0 -or $mode.Items.Count -ne 5) {throw 'Invalid mode selector'}
             return
         }
-        if ($form.ShowDialog() -eq 'OK') {
+        $answer=if ($Owner) {$form.ShowDialog($Owner)} else {$form.ShowDialog()}
+        if ($answer -eq 'OK') {
             $cfg.mode=$modes[$mode.SelectedIndex]
             $cfg.frameSeconds=[int]$frame.Value
             $cfg.idleMinutes=[int]$idle.Value
-            [void][IO.Directory]::CreateDirectory((Split-Path $File))
-            $tmp="$File.$([guid]::NewGuid()).tmp"
-            $cfg | ConvertTo-Json | Set-Content -LiteralPath $tmp -Encoding utf8NoBOM
-            [IO.File]::Move($tmp,$File,$true)
+            Save-LabDisplay $File $cfg
         }
     } finally {$form.Dispose()}
     return
