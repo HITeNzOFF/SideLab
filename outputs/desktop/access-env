@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+d="$HOME/.local/lab/access/usr"
+lib="$d/lib/x86_64-linux-gnu"
+export LD_LIBRARY_PATH="$lib" PYTHONPATH="$d/lib/python3/dist-packages" GI_TYPELIB_PATH="$lib/girepository-1.0"
+socket="/run/user/$(id -u)/lab-a11y"
+export AT_SPI_BUS_ADDRESS="unix:path=$socket"
+if ! test -S "$socket"; then
+    dbus-daemon --config-file="$d/share/defaults/at-spi2/accessibility.conf" --address="$AT_SPI_BUS_ADDRESS" --fork
+fi
+exec "$@"

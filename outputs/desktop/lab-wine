@@ -1,0 +1,7 @@
+#!/bin/sh
+d="$HOME/.local/lab/wine/usr"
+export WINESERVER="$d/lib/wine/wineserver64" WINELOADER="$d/lib/wine/wine64"
+export WINEPREFIX="$HOME/.local/share/codex-lab/win64" WINEARCH=win64 WINEDEBUG=-all
+export WINEDLLPATH="$d/lib/x86_64-linux-gnu/wine" WINEDLLOVERRIDES='mscoree,mshtml='
+export LD_LIBRARY_PATH="$d/lib/x86_64-linux-gnu:$d/lib/x86_64-linux-gnu/pulseaudio"
+exec "$WINELOADER" "$@"

@@ -1,0 +1,6 @@
+#!/bin/sh
+cd "$HOME/.local/lab" || exit 1
+export LD_LIBRARY_PATH="$PWD/usr/lib/x86_64-linux-gnu"
+export PYTHONPATH="$PWD/usr/lib/python3.13:$PWD/usr/lib/python3.13/lib-dynload"
+export TCL_LIBRARY="$PWD/usr/share/tcltk/tcl8.6" TK_LIBRARY="$PWD/usr/share/tcltk/tk8.6"
+exec python3 desktop.py

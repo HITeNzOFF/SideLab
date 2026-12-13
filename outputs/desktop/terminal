@@ -1,0 +1,7 @@
+#!/bin/sh
+cd "$HOME" || exit 1
+export PROMPT_COMMAND=
+export PS1='\[\e[1;94m\]lab\[\e[0;37m\]  \w  \[\e[90m\]› \[\e[0m\]'
+exec xterm -name labterm -title "Codex Lab" -geometry 100x30+58+167 -fa "DejaVu Sans Mono" -fs 12 -b 23 -bg '#111418' -fg '#c6c9cc' -cr '#b5b8bc' -xrm 'labterm*color12: #b3c5b7' -e bash --norc -i
+
+

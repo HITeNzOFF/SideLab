@@ -1,0 +1,5 @@
+interface:
+  display_name: "Codex Lab"
+  short_description: "Сборки, тесты и окна Windows, Debian и Wine"
+  default_prompt: "Проверь состояние $lab на втором мониторе."
+
