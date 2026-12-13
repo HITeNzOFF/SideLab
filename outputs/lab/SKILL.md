@@ -1,15 +1,15 @@
 ---
 name: lab
-description: /lab и фоновые задачи любых проектов, окна, проверки, второй монитор.
+description: Run project builds, tests, diagnostics, log analysis, file checks, and selected window operations on Windows. Supports /lab requests and optional Debian tasks.
 ---
 
-PowerShell 7.4+. $L=Join-Path $HOME "Codex-Lab/outputs". Вызывай & "$L/имя.ps1". Читай только нужную справку рядом с SKILL.md.
+Use PowerShell 7.4 or later. Set $L=Join-Path $HOME "Codex-Lab/outputs". Run scripts with & "$L/Name-Lab.ps1". Read only the relevant guide in this directory.
 
-- Windows CLI — Watch-Lab -Local -Path <проект> -Task <название> -Run { проверенные команды }. Только для заранее настроенной VM убери -Local. Добавляй -ProgressText только для безопасных строк этапов, иначе виден счётчик. Проверяй коды всех шагов. Log-Lab -Path <лог> [-WaitProcessId <PID> -Seconds 300]. Сводки эвристические.
-- Windows без VM — windows.md. Для нового разрешённого экземпляра доступен Desktop-Lab (отдельный рабочий стол). Для открытого окна — Host-Lab list -ProcessName <имя>, затем UI-Lab по HWND и PID. Только порученное окно. При смене фокуса остановись.
-- Debian — Invoke-Lab -Live -Command <команда>. -Background только без ввода. GUI и Wine — guest.md.
-- Мод — mods.md. Check-Lab -Path <папка> -Profile Skyrim или RimWorld до и после. Для VM добавь -Guest. Указывай пропуски и границы проверки.
-- Открыть — Start-Lab. Отчёт — Panel-Lab Report -Brief. Прочее — panel.md. Для подробностей есть -Full. Не повторяй действия ради вывода.
+- Windows commands: Watch-Lab -Local -Path <project> -Task <label> -Run { trusted commands }. Check the exit status of each step. Omit -Local only for a configured VM dashboard. Use -ProgressText only for safe output.
+- Logs: Log-Lab -Path <log> [-WaitProcessId <PID> -Seconds 300]. Counts are estimates. Use -Full where supported. Avoid repeating actions solely to collect output.
+- Windows applications: see windows.md. For existing windows, use Host-Lab list -ProcessName <name>, then UI-Lab with the HWND and PID. Limit actions to the authorized window. Stop on focus changes. Desktop-Lab supports explicitly approved new instances.
+- Files: Check-Lab -Path <folder> -Profile Files. For Skyrim and RimWorld, see mods.md. Check before and after changes. Report skips and limitations. Add -Guest only for approved VM transfers.
+- Debian: Invoke-Lab -Live -Command <command>. Reserve -Background for tasks without input. See guest.md for GUI applications and Wine.
+- Dashboard: Start-Lab opens the viewer. Panel-Lab Report -Brief displays a summary. See panel.md.
 
-VM по необходимости, предупреди об UAC. Сон через 5 минут простоя. При сбое сообщи и продолжай безопасно локально. Вывод гостя сохраняется. Не передавай секреты, личные данные или проект целиком. Резерв перед правками. Без отдельного разрешения не используй Computer Use, глобальный ввод, перезапуск, игру или сохранения. Не обходи ограничения. Проверяй результат.
-
+Use the VM only when needed. Announce possible UAC prompts. The VM suspends after five idle minutes. Report failures and continue locally when safe. Guest output persists. Keep secrets, personal data, and entire projects out of transfers. Back up files before edits. Computer Use, global input, restarts, games, and saved games require separate authorization. Respect access limits and verify results.

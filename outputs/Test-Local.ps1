@@ -7,9 +7,10 @@ $old=$env:LOCALAPPDATA
 $tmp=[IO.Directory]::CreateTempSubdirectory('Lab-').FullName
 try {
     $env:LOCALAPPDATA=$tmp
-    foreach ($profile in 'Skyrim','RimWorld') {
+    foreach ($profile in 'Files','Skyrim','RimWorld') {
         $folder=New-Item -ItemType Directory -Path "$tmp/$profile"
         if ($profile -eq 'Skyrim') {Set-Content "$folder/Example.psc" 'Scriptname Example'}
+        elseif ($profile -eq 'Files') {Set-Content "$folder/project.json" '{"name":"Lab"}'}
         else {New-Item "$folder/About" -ItemType Directory | Out-Null; Set-Content "$folder/About/About.xml" '<ModMetaData><name>Проба</name></ModMetaData>'}
         $argsCheck=@{Path=$folder.FullName;Python=$Python}
         $check="$PSScriptRoot/Check-Lab.ps1"

@@ -1,12 +1,20 @@
-## Окна Debian и Wine
+# Debian and Wine
 
-Установлен отдельный пользовательский Wine 10 x64. В госте используй ~/.local/bin/lab-wine с префиксом ~/.local/share/codex-lab/win64. Протестирован встроенный notepad.exe, без гарантий совместимости моддинг-инструментов. Не запускать игру, не перезапускать пользовательские программы и не трогать сохранения без отдельного разрешения на соответствующее действие. Установка Wine не разрешает запуск сторонних EXE. Не подключай рабочую сборку на запись. Перед изменениями делай проверенную резервную копию конкретных файлов. Запускай разрешённые приложения через Invoke-Lab.ps1 с nohup и перенаправлением stdin, stdout и stderr. Для доступных GTK-приложений запускай через ~/.local/lab/access-env.
+The reference environment uses Wine 10 x64 through ~/.local/bin/lab-wine with the prefix ~/.local/share/codex-lab/win64. The built-in notepad.exe was tested on the reference system. Compatibility with other tools varies.
 
-1. Window-Lab.ps1 list возвращает X11 ID, PID, класс, заголовок и размер. Выбирай по точному совпадению и контексту задачи. При неоднозначности не вводить данные. Не используй ID из другого сеанса.
-2. Window-Lab.ps1 tree $id $processId читает доступные элементы AT-SPI. У Wine дерево может отсутствовать. Для снимка Window-Lab.ps1 shot $id $processId -OutFile <новый абсолютный PNG>. Снимок активирует окно только в госте.
-3. Для click (-Values X,Y), type (-Values 'текст'), key (-Values ctrl+s), drag (-Values X1,Y1,X2,Y2), scroll (-Values X,Y,число), focus используй тот же синтаксис с новым PNG на каждое действие. Координаты внутри окна. Не передавай секреты через аргументы. После смены фокуса или ошибки не повторяй ввод вслепую. Проверь list и снимок, т.к. действие могло выполниться.
-4. Window-Lab.ps1 watch $id $processId -Values 10 наблюдает за заголовком и состоянием процесса 10 секунд. Не считай спящий процесс зависшим. Проверь сохранённый результат, лог и код завершения. Штатное закрытие разрешённого окна через close и повторный list. Не закрывай другие программы. Для гостевой задачи не переноси ввод на хост.
+Wine installation does not authorize third-party executables. Game launches, restarts, and saved games require separate approval. Keep working builds read-only and verify backups before edits. Launch approved applications through Invoke-Lab.ps1 with nohup and redirected stdin, stdout, and stderr. Use ~/.local/lab/access-env for accessible GTK applications.
 
-## Переносимые утилиты Windows x64
+## Guest windows
 
-Для разрешённых переносимых приложений используй App-Lab.ps1 import <имя> -Root <каталог> -Files <массив выбранных относительных путей>. Имя до 48 знаков ASCII, буквы, цифры, дефис и подчёркивание, первый знак буквенно-цифровой. Копии с проверкой SHA-256 помещаются в C:\Lab\<имя> внутри Wine. Никогда не передавай секреты, профиль целиком или сохранения. App-Lab.ps1 run <имя> -Exe <относительный путь> -Arguments <массив> возвращает job. Проверь Window-Lab list и App-Lab.ps1 status <job>. На долгой операции держи App-Lab.ps1 wait <job> до завершения, иначе через 5 минут VM может уснуть. Сверяй код выхода, лог ~/.local/lab/runs/<job>/output.log и результат. Виртуальная файловая система MO2 с хоста в Wine не передаётся. Если нужен текущий профиль MO2, используй Host-Lab для уже открытых окон и штатные команды в рамках задания. Не запускай второй экземпляр автоматически.
+1. Window-Lab.ps1 list returns X11 ID, PID, class, title, and size. Match the exact target and task. Stop on ambiguity. IDs are session-specific.
+2. Window-Lab.ps1 tree $id $processId reads AT-SPI controls. Wine may lack a tree. Window-Lab.ps1 shot $id $processId -OutFile <new absolute PNG path> activates the window only in the guest.
+3. Use the same target and a new PNG for each action. Options include click -Values X,Y, type -Values 'text', key -Values ctrl+s, drag -Values X1,Y1,X2,Y2, scroll -Values X,Y,count, and focus. Coordinates are window-relative. Keep secrets out of arguments. After errors or focus changes, check list and the capture before any further input.
+4. Window-Lab.ps1 watch $id $processId -Values 10 monitors the title and process state for ten seconds. A sleeping process may still be healthy. Verify saved output, logs, and exit status. Use close only for an authorized window and confirm with list. Keep guest input inside the guest.
+
+## Portable Windows x64 applications
+
+App-Lab.ps1 import <name> -Root <directory> -Files <selected relative paths> verifies SHA-256 and copies selected files to C:\Lab\<name> inside Wine. Names accept up to 48 ASCII letters, digits, hyphens, and underscores, beginning with a letter or digit. Exclude secrets, full profiles, and saved games.
+
+App-Lab.ps1 run <name> -Exe <relative path> -Arguments <array> returns a job ID. Check Window-Lab list and App-Lab.ps1 status <job>. Keep App-Lab.ps1 wait <job> active for long jobs to prevent idle suspension. Verify the exit status, ~/.local/lab/runs/<job>/output.log, and output files.
+
+Wine does not inherit the host MO2 virtual file system. For an active MO2 profile, use Host-Lab with existing windows and authorized application commands. Avoid automatic duplicate launches.

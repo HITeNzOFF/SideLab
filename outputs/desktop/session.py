@@ -16,7 +16,7 @@ else:
     import panel
     tz=ZoneInfo('Asia/Yakutsk')
 start=time.time()
-state=dict(project='Codex Lab',profile='Debian',status='running',task='Подготовка',errors=0,skip=0,
+state=dict(project='Codex Lab',profile='Debian',status='running',task='Preparing',errors=0,skip=0,
            count=0,done=0,changes=[],issues=[],lines=[],start=start,pid=os.getpid())
 last=0
 def save(force=False):
@@ -39,22 +39,22 @@ def log(msg,kind='info'):
 def check(name,data):
     suffix=Path(name).suffix.lower()
     if suffix=='.xml':
-        if b'<!DOCTYPE' in data.upper(): raise ValueError('DTD не поддерживается')
+        if b'<!DOCTYPE' in data.upper(): raise ValueError('Unsupported DTD')
         ET.fromstring(data)
     elif suffix=='.json':
-        json.loads(data,parse_constant=lambda value: (_ for _ in ()).throw(ValueError('Недопустимое число')))
+        json.loads(data,parse_constant=lambda value: (_ for _ in ()).throw(ValueError('Invalid number')))
     elif suffix=='.psc':
         text=data.decode('utf-8-sig',errors='replace')
         header=re.search(r'(?im)^\s*scriptname\s+([^\s;]+)',re.sub(r';/.*?/;','',text,flags=re.S))
-        if not header:raise ValueError('Отсутствует Scriptname')
-        if header[1].split(':')[-1].casefold()!=Path(name).stem.casefold(): raise ValueError('Scriptname отличается от имени файла')
+        if not header:raise ValueError('Missing Scriptname')
+        if header[1].split(':')[-1].casefold()!=Path(name).stem.casefold(): raise ValueError('Scriptname does not match the file name')
     elif suffix in ('.esp','.esm','.esl'):
-        if len(data)!=24 or data[:4]!=b'TES4':raise ValueError('Нет полного заголовка TES4')
-    else: raise ValueError('Неизвестный формат')
+        if len(data)!=24 or data[:4]!=b'TES4':raise ValueError('Missing or incomplete TES4 header')
+    else: raise ValueError('Unknown format')
 def scan():
     header=json.loads(sys.stdin.readline())
-    if not re.fullmatch('[A-F0-9]{64}',header['id']):raise ValueError('Неверный ID проекта')
-    state.update(project=header['project'],profile=header['profile'],task='Проверка файлов',count=header['count'])
+    if not re.fullmatch('[A-F0-9]{64}',header['id']):raise ValueError('Invalid project ID')
+    state.update(project=header['project'],profile=header['profile'],task='File validation',count=header['count'])
     manifest=root/('index-'+header['id']+'.json')
     prev=json.loads(manifest.read_text()) if manifest.exists() else None
     cache=manifest.with_suffix('.cache')
@@ -64,9 +64,9 @@ def scan():
     passed={}
     state['cached']=0
     current={}
-    log(f"Файлов в выборке: {header['count']}")
+    log(f"Selected files: {header['count']}")
     if not header['count']:
-        log('Поддерживаемые файлы не найдены','skip')
+        log('No supported files found','skip')
         state['status']='empty'
         return
     for line in sys.stdin:
@@ -94,7 +94,7 @@ def scan():
                 if 'reference' in entry:
                     note=formats.compare(formats.table(base64.b64decode(entry['reference'],validate=True)),rows)
                 else:
-                    note=f'Ключей: {len(rows)} · без сверки'
+                    note=f'Keys: {len(rows)} · no reference'
                     if name.lower().endswith('_russian.txt'):
                         state['skip']+=1
                         log(name+' · '+note,'skip')
@@ -111,7 +111,7 @@ def scan():
         else:
             passed[name]=key
             log(name+(' · '+note if note else ''),'ok')
-    if len(current)!=header['count']:raise ValueError('Передача прервана')
+    if len(current)!=header['count']:raise ValueError('Transfer interrupted')
     if prev is not None:state['changes'].extend(['−',n] for n in sorted(prev.keys()-current.keys()))
     state['baseline']=prev is None
     tmp=manifest.with_suffix('.tmp')
@@ -123,8 +123,8 @@ def scan():
         print(kind,name,flush=True)
     state['status']='error' if state['errors'] else 'skip' if state['skip'] else 'ok'
     if not full:print(f"changes={len(state['changes'])} cached={state['cached']} baseline={int(prev is None)}")
-    log('Первый снимок' if prev is None else f"Изменений: {len(state['changes'])}")
-    log(f"Проверено: {state['done']-state['skip']}   Ошибок: {state['errors']}   Пропущено: {state['skip']}",state['status'])
+    log('Initial snapshot' if prev is None else f"Changes: {len(state['changes'])}")
+    log(f"Checked: {state['done']-state['skip']}   Errors: {state['errors']}   Skipped: {state['skip']}",state['status'])
 def host():
     state.update(project=base64.b64decode(sys.argv[2]).decode(),profile='Windows',task=base64.b64decode(sys.argv[3]).decode())
     log(state['task'])
@@ -132,23 +132,23 @@ def host():
         item=json.loads(line)
         if 'progress' in item:
             state['output']=item['progress']
-            log(item.get('text') or f"Получено строк: {item['progress']}",'progress')
+            log(item.get('text') or f"Lines received: {item['progress']}",'progress')
             continue
         if 'exit' in item:
             state['status']='error' if item['exit'] else 'ok'
             state['errors']=int(bool(item['exit']))
-            log('Код завершения: '+str(item['exit']),state['status'])
+            log('Exit code: '+str(item['exit']),state['status'])
             return
         text=item['line']
         summary=re.fullmatch(r'lines=(\d+) errorLines=(\d+) warningLines=(\d+)',text)
         if summary:
             state['output']=int(summary[1])
-            text=f'Строк: {summary[1]}   ·   С ошибками: {summary[2]}   ·   С предупреждениями: {summary[3]}'
+            text=f'Lines: {summary[1]}   ·   Error lines: {summary[2]}   ·   Warning lines: {summary[3]}'
         elif any(kind=='progress' and msg==text for _,kind,msg in state['lines']):
             print(text,flush=True)
             continue
         log(text)
-    raise RuntimeError('Поток остановлен до завершения задания')
+    raise RuntimeError('Output stream ended before task completion')
 def live():
     state['task']=base64.b64decode(sys.argv[2]).decode()
     log(state['task'])
@@ -158,7 +158,7 @@ def live():
             log(line)
     state['status']='error' if proc.returncode else 'ok'
     state['errors']=int(bool(proc.returncode))
-    log('Код завершения: '+str(proc.returncode),state['status'])
+    log('Exit code: '+str(proc.returncode),state['status'])
 if not local:
     panel.reveal()
     panel.archive()

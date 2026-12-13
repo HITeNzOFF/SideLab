@@ -1,31 +1,43 @@
-## Windows без глобального ввода
+# Windows application diagnostics
 
-Используй только в пределах разрешённой задачи. Поддерживаемые средства конкретной программы предпочтительнее. При работе через Computer Use соблюдай его правила. Не используй Lab для обхода ограничений или отклонённых действий.
+Use application-specific tools when available. Limit all actions to the authorized task. Computer Use requires a separate request and remains subject to its own rules. Lab must never bypass restrictions or denied actions.
 
-1. Host-Lab.ps1 list -ProcessName <точное имя без .exe> или -ProcessId <PID>. Для диалога выбери точное окно по заголовку, классу и PID. Не перечисляй посторонние окна.
-2. Host-Lab.ps1 tree -Window <HWND> -ProcessId <PID>. Для снимка используй shot с теми же аргументами и -OutFile <новый абсолютный PNG>. Снимок может содержать личные данные. Не снимай рабочий стол. Пустое изображение означает, что результат не подтверждён.
-3. Только для явно порученной операции и свежего дерева с ButtonCandidate=True, Enabled=True, Offscreen=False и подходящим действием вызывай Host-Lab.ps1 invoke или toggle с -Window, -ProcessId, -Control <ID>, -Name <точная подпись>. Для обычной кнопки подходит Invoke=True ИЛИ NativePush=True. В частности, Delphi TButton может иметь Type=Pane и Invoke=False. Если NativePush=True, используй invoke через Host-Lab для порученного действия. Для флажка нужен Toggle=True, проверь State до нажатия и ToggleVerified после. При неясном результате не повторяй действие вслепую. Проверяй новое дерево, снимок либо выходной файл или лог. Dispatched не доказывает успех. Приложение может самостоятельно активировать диалог. При FocusChanged останови дальнейший ввод.
-4. Для DynDOLOD, TexGen, xLODGen, SSEEdit, MO2 и других Windows-программ предпочитай этот путь для уже открытых диалогов. Если действие недоступно, сообщи точный блокирующий элемент. Без отдельной просьбы пользователя не переключайся на Computer Use для управления окнами Windows. Никаких автоматических переходов на глобальные клики, SendKeys, повышение прав или перезапуск. Если элемент не поддерживается, объясни ограничение. Для любых изменений сохраняй резерв затронутых файлов. Для запуска игры, работы с сохранениями и перезапуска программ требуется отдельное разрешение.
+## Existing windows
 
-Для просмотра выбранного окна Windows на втором мониторе используй View-Lab.ps1 -Window <HWND> -ProcessId <PID> -Seconds 15. Это локальная трансляция одного окна без ввода. Проверяй принадлежность окна и отсутствие приватных данных. При необходимости запускай отдельным скрытым pwsh. Окно приложения остаётся на месте.
+1. Run Host-Lab.ps1 list -ProcessName <exact name without .exe> or -ProcessId <PID>. Match the dialog title, class, and PID. Exclude unrelated windows.
+2. Run Host-Lab.ps1 tree -Window <HWND> -ProcessId <PID>. For a window capture, use shot with the same arguments and -OutFile <new absolute PNG path>. Captures may contain private information. Avoid desktop captures. A blank image leaves the result unverified.
+3. For an explicitly authorized operation, obtain a fresh tree. Require ButtonCandidate=True, Enabled=True, Offscreen=False and a matching action. Use Host-Lab.ps1 invoke or toggle with -Window, -ProcessId, -Control <ID>, and -Name <exact label>. Buttons require Invoke=True or NativePush=True. A Delphi TButton can appear as Type=Pane with Invoke=False and NativePush=True. Checkboxes require Toggle=True. Check State before the action and ToggleVerified afterward.
+4. Verify the result through a fresh tree, capture, output file, or log. Dispatched alone does not confirm success. A dialog can change focus. Stop on FocusChanged. Avoid repeating uncertain actions.
 
-UI-Lab.ps1 -Window <HWND> -ProcessId <PID> даёт 20 строк. Фильтры -Buttons, -Filter <часть имени>, страницы -Skip N -Limit N. Для сравнения сохрани всю отфильтрованную выборку в переменной и передай -Previous $rows в том же процессе. <= удалено, => добавлено. Сокращённые подписи проверь через Host-Lab tree. Для shot можно добавить -Crop X,Y,W,H внутри окна.
+This workflow also applies to open DynDOLOD, TexGen, xLODGen, SSEEdit, and MO2 dialogs. Report unsupported controls precisely. Never fall back automatically to global clicks, SendKeys, elevation, or application restarts. Back up affected files. Game launches, saved games, and restarts require separate authorization.
 
-Для известной операции в одном окне передай UI-Lab -Steps массив словарей. Подставляй свежие ID и точные подписи. Шаблон проверки:
+## Inspection and preview
+
+View-Lab.ps1 -Window <HWND> -ProcessId <PID> -Seconds 15 displays a local preview on a second monitor without input or window movement. Verify ownership and privacy first. A hidden pwsh process can host the viewer.
+
+UI-Lab.ps1 -Window <HWND> -ProcessId <PID> returns 20 rows by default. Options include -Buttons, -Filter <partial name>, -Skip N, and -Limit N. Store the complete filtered result and pass -Previous $rows in the same process to compare states. The markers <= and => indicate removed and added rows. Verify truncated labels through Host-Lab tree. The shot action accepts -Crop X,Y,W,H within the window.
+
+For a known sequence in one window, pass an array of dictionaries to UI-Lab -Steps with fresh IDs and exact labels.
+
+~~~powershell
 @(@{Action='wait';Name='Ready'},@{Action='invoke';Control=$id;Name='Run';Expect='Done'})
-Для toggle Expect равен On или Off. Ожидание каждой метки до -Timeout секунд, по умолчанию 10. Изменение фокуса прерывает пакет. Перечитай результат, не повторяй выполненные шаги. Для одиночной кнопки, закрывающей диалог, используй Host-Lab и проверь list.
+~~~
 
-## Отдельный рабочий стол Windows (экспериментально)
+Toggle expects On or Off. Each label wait uses -Timeout seconds, default 10. A focus change stops the sequence. Review completed steps before proceeding. For a single button that closes a dialog, use Host-Lab and verify with list.
 
-Только для явно разрешённого запуска доверенного локального EXE. Программа работает с правами текущего пользователя, имеет доступ к файлам, сети и буферу обмена. Не использовать для неизвестных файлов, секретов, UAC, игр, программ с одним экземпляром или перенаправлением к уже открытому окну. Открытые приложения остаются на месте. Не запускай второй экземпляр MO2 или генератора. Не предполагай наследования VFS.
+## Separate desktop (experimental)
 
-    $d="$L/Desktop-Lab.ps1"
-    $s=& $d start -Path $exe -Arguments $argv
-    $a=@{Desktop=$s.Desktop;ProcessId=$s.ProcessId}
-    & $d list @a
-    $a.Window=$hwnd
-    & $d tree @a -Filter 'OK'
+Only launch explicitly authorized, trusted local executables. The process shares the current account, files, network, and clipboard. Exclude unknown files, secrets, UAC, games, single-instance applications, and applications that redirect to existing windows. Keep existing applications in place. Avoid duplicate MO2 or generator instances. VFS inheritance is not guaranteed.
 
-Сохрани Desktop и ProcessId до завершения. Применяй правила Host-Lab для выбора цели, разрешений и проверки. shot, invoke, toggle принимают те же параметры. batch -Steps как UI-Lab, до 12 шагов, 5 секунд на ожидание. Для именованного поля Editable=True доступно set -Control <ID> -Name <подпись> -Value <новый текст> с заменой всего текста. Проверь Verified и результат. Ввод не предназначен для секретов. При ошибке или смене фокуса остановись. Не повторяй запуск, если окно не найдено.
+~~~powershell
+$d="$L/Desktop-Lab.ps1"
+$s=& $d start -Path $exe -Arguments $argv
+$a=@{Desktop=$s.Desktop;ProcessId=$s.ProcessId}
+& $d list @a
+$a.Window=$hwnd
+& $d tree @a -Filter 'OK'
+~~~
 
-Заверши собственный тест через close -Name <точный заголовок>. Проверь выход процесса или диалог сохранения через list без Window. При вопросах о несохранённых изменениях остановись. Не оставляй программу без сведений для возврата. Просмотр через shot, автоматической трансляции этого режима нет.
+Retain Desktop and ProcessId until completion. Apply the same target, permission, and verification checks as Host-Lab. The shot, invoke, and toggle actions accept the same parameters. The batch action accepts up to 12 UI-Lab steps with five seconds per wait. For a named field with Editable=True, set -Control <ID> -Name <label> -Value <text> replaces the full value. Check Verified and read back the result. Exclude secrets. Stop on errors or focus changes. Avoid duplicate launches if no window appears.
+
+Close only the test instance with close -Name <exact title>. Check for exit or a save dialog with list without Window. Stop at unsaved changes and retain recovery details. This mode supports shot without automatic streaming.

@@ -1,9 +1,27 @@
-- Для /lab открыть запусти Start-Lab.ps1. Invoke-Lab и все его клиенты сами проверяют SSH и X11 и возвращают просмотр на второй экран перед командой. Не отключай проверку ключа. Через 5 минут после окончания последней команды Hyper-V сохраняет состояние. Для долгой работы дождись завершения внутри Invoke-Lab или Watch-Lab. Отделённые процессы без активной команды приостанавливаются вместе с VM. Host-Lab работает локально без просмотра. Если нужен видимый отчёт, используй Watch-Lab с безопасным резюме.
-- Для фоновых консольных сборок проекта Windows используй Watch-Lab.ps1 -Path <проект> -Task 'Название' -Run { ... } с проверенной командой проекта. Команда выполняется НА ХОСТЕ, вывод уходит на второй экран. Не отправляй секреты, личные данные или необработанные конфиденциальные логи. Не запускай непроверенные скрипты из скачанных модов.
-- Для тестов программ внутри гостя используй Invoke-Lab.ps1 -Live -Task 'Название' -Command 'команда Debian'. Объединяй одну операцию GUI в один вызов для блокировки. Используй -Background только без ввода. Не выводи приватный ключ. Не управляй VMConnect мышью или клавиатурой Windows. Не переноси тест GUI в основную Windows без просьбы пользователя.
-- /lab терминал — Panel-Lab.ps1 Terminal. /lab переключить — Panel-Lab.ps1 Toggle меняет вид рабочего стола и окон гостя. /lab отчёт — Panel-Lab.ps1 Report. /lab тест — Test-Lab.ps1 проверяет независимый ввод. /lab снимок — Invoke-Lab.ps1 -Background 'scrot -o /tmp/lab-preview.png && base64 -w0 /tmp/lab-preview.png', декодируй PNG в outputs текущего проекта.
-- Обычные приложения перекрывают панель в госте. Для вывода отчёта используй Panel-Lab.ps1 Report. Не вызывай Toggle вслепую. Report и проверки автоматически сворачивают служебный терминал. Не закрывай пользовательские окна.
-- /lab история — Panel-Lab.ps1 History возвращает 20 последних отчётов. Отличай старые отчёты от текущего.
+# Guest dashboard
 
-Watch-Lab выводит на панель счётчик примерно раз в секунду при поступлении строк. -ProgressText показывает также текущую строку до 200 символов. Только для безопасного вывода, он сохраняется в истории. Без вывода виден таймер. Полоса прогресса появляется при известном числе файлов. При открытии Lab и показе отчёта служебный терминал скрывается. Panel-Lab.ps1 Terminal возвращает его.
-Демонстрация на 2 минуты — Demo-Lab.ps1. Обычная панель показывает прогресс для строк «3 / 10   Название». Просмотр Debian идёт напрямую по SSH.
+Start-Lab.ps1 opens the guest viewer. Invoke-Lab and its clients check SSH and X11 and restore the second-monitor view before executing commands. Keep host key verification enabled. Hyper-V saves the guest state after five idle minutes. Keep long tasks attached to Invoke-Lab or Watch-Lab because detached jobs pause with the VM.
+
+## Task monitoring
+
+Watch-Lab.ps1 -Path <project> -Task 'Build' -Run { ... } runs trusted project commands on the Windows host. The dashboard receives progress updates. Add -Local to keep processing on Windows without the VM. Host-Lab operates locally. Exclude secrets, personal data, raw confidential logs, and unverified scripts.
+
+Invoke-Lab.ps1 -Live -Task 'Tests' -Command '<Debian command>' runs inside the guest. Keep each GUI operation in one call for locking. Reserve -Background for tasks without input. Protect private keys. Avoid host keyboard and mouse input through VMConnect. Moving a guest GUI test to Windows requires explicit approval.
+
+## Dashboard actions
+
+| Request | Command |
+| --- | --- |
+| /lab open | Start-Lab.ps1 |
+| /lab terminal | Panel-Lab.ps1 Terminal |
+| /lab toggle | Panel-Lab.ps1 Toggle |
+| /lab report | Panel-Lab.ps1 Report |
+| /lab history | Panel-Lab.ps1 History |
+| /lab test | Test-Lab.ps1 |
+| /lab demo | Demo-Lab.ps1 |
+
+History returns the last 20 reports. Check timestamps. Toggle switches between guest windows and the desktop. Inspect the current state before toggling. Reports and checks hide the service terminal. Terminal restores it. Leave user windows open.
+
+For an authorized guest capture, run Invoke-Lab.ps1 -Background 'scrot -o /tmp/lab-preview.png && base64 -w0 /tmp/lab-preview.png' and decode the PNG into the current project's outputs directory.
+
+Watch-Lab updates the line count about once per second as output arrives. The -ProgressText option includes up to 200 characters from the current line in saved history. Use only with safe output. The timer continues during quiet periods. Known file counts and lines such as "3 / 10 Build" enable progress display. The two-minute demo uses the SSH viewer.

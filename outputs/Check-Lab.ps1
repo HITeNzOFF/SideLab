@@ -13,7 +13,7 @@ $items=@($root.EnumerateFiles('*',$options) | Where-Object {
       ($Profile -in 'Auto','Skyrim' -and ($_.Extension -in '.swf','.dll' -or $_.FullName -match '[\\/]translations[\\/][^\\/]+\.txt$'))) -and
     $_.FullName.Substring($base.Length) -notmatch '[\\/](node_modules|bin|obj|venv|dist|build|vendor|target|__pycache__)[\\/]|[\\/][^\\/]*(secret|credential|password|token|private.key|appsettings)[^\\/]*$'
 })
-if ($items.Count -gt 15000) { throw 'Select a smaller mod folder.' }
+if ($items.Count -gt 15000) { throw 'Select a smaller project directory.' }
 if ($Profile -eq 'Auto') {
     $Profile=if ($items.Extension -match '^\.(esp|esm|esl|psc|swf|txt)$') {'Skyrim'} elseif ($items.FullName -match '[\\/]About[\\/]About.xml$') {'RimWorld'} else {'Files'}
 }
@@ -31,7 +31,7 @@ $feed={
     @{project=$root.Name;profile=$Profile;id=$id;count=$items.Count} | ConvertTo-Json -Compress
     foreach($item in $items) {
         $entry=[ordered]@{path=[IO.Path]::GetRelativePath($base,$item.FullName).Replace('\','/')}
-        if ($item.Length -gt 8MB -and $item.Extension -notin '.esm','.esp','.esl','.dll') { $entry.skip='Больше 8 МБ' }
+        if ($item.Length -gt 8MB -and $item.Extension -notin '.esm','.esp','.esl','.dll') { $entry.skip='Exceeds 8 MiB' }
         else {
             $stream=[IO.File]::OpenRead($item.FullName)
             try {
@@ -67,7 +67,7 @@ if (!$Guest) {
     }
     return
 }
-& "$PSScriptRoot/Invoke-Lab.ps1" -Task "Проверка файлов · $Profile" -Feed $feed -Command ("python3 ~/.local/lab/session.py check"+$(if ($Full) {" --full"}))
+& "$PSScriptRoot/Invoke-Lab.ps1" -Task "File validation · $Profile" -Feed $feed -Command ("python3 ~/.local/lab/session.py check"+$(if ($Full) {" --full"}))
 
 
 

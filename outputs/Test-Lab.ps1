@@ -29,7 +29,7 @@ $runner=Join-Path $PSScriptRoot Invoke-Lab.ps1
 foreach ($count in 1,2) {
     $jobs=foreach ($i in 1..$count) {
         $command=$test.Replace('TOKEN',[guid]::NewGuid().ToString('N').Substring(0,8)).Replace("`r",'')
-        Start-ThreadJob -ArgumentList $runner,$command -ScriptBlock {param($file,$cmd) & $file $cmd -Task "Проверка изоляции ввода"}
+        Start-ThreadJob -ArgumentList $runner,$command -ScriptBlock {param($file,$cmd) & $file $cmd -Task "Input isolation test"}
     }
     $focus=[FocusCheck]::GetForegroundWindow()
     $cursor=[Windows.Forms.Cursor]::Position

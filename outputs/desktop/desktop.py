@@ -39,12 +39,12 @@ rect(77,109,1523,238,21,'#1c1d21','')
 c.create_rectangle(77,202,1523,238,fill='#1c1d21',outline='')
 line(77,238,1523,238,'#37383e')
 line(1055,239,1055,820)
-txt(119,288,'Журнал',21,ink,'bold')
+txt(119,288,'Task log',21,ink,'bold')
 
 line(1096,528,1480,528)
-txt(1096,572,'Ресурсы гостя',19,ink,'bold')
+txt(1096,572,'Guest resources',19,ink,'bold')
 txt(1096,628,'CPU',16,muted)
-txt(1096,715,'Память',16,muted)
+txt(1096,715,'Memory',16,muted)
 cpu=txt(1480,628,'',16,ink,'mono','e')
 ram=txt(1480,715,'',16,ink,'mono','e')
 line(1096,681,1480,681)
@@ -62,11 +62,11 @@ def chart(idx,v):
         y=679+87*idx
         c.create_line(x,y,x,y-2-29*val,width=2,fill=('#929aca','#89969e')[idx],tags=tag)
     c.scale(tag,0,0,scale,scale)
-txt(78,862,'/lab отчёт',16,accent,'mono')
+txt(78,862,'/lab report',16,accent,'mono')
 
-txt(257,862,'/lab история',16,muted,'mono')
+txt(257,862,'/lab history',16,muted,'mono')
 
-txt(1524,862,'История нагрузки за 48 с',15,muted,'normal','e')
+txt(1524,862,'Resource usage over 48 s',15,muted,'normal','e')
 c.scale('all',0,0,scale,scale)
 def duration(seconds):
     m,sec=divmod(max(0,int(seconds)),60)
@@ -82,10 +82,10 @@ def recent():
 def draw(s):
     c.delete('data')
     status=s.get('status','idle')
-    label,col={'idle':('Ожидание',muted),'running':('В работе',accent),'ok':('Завершено',green),'error':('Есть ошибки',red),'skip':('С пропусками',accent),'empty':('Нет файлов',accent),'stop':('Прервано',red)}[status]
+    label,col={'idle':('Idle',muted),'running':('Running',accent),'ok':('Completed',green),'error':('Failed',red),'skip':('Files skipped',accent),'empty':('No files',accent),'stop':('Stopped',red)}[status]
     name=s.get('project','Codex Lab')
     t(117,158,short(name,40),34,ink,'bold')
-    task=s.get('task','Нет активных заданий')
+    task=s.get('task','No active tasks')
     t(119,203,short(s.get('profile','Debian')+'   /   '+task,72),17,muted)
     rect(1321,151,1480,194,22,{'ok':'#21332d','error':'#382627'}.get(status,'#2b2d36'),'', 'data')
     dot(1341,173,col,'data')
@@ -94,29 +94,29 @@ def draw(s):
         running=status=='running'
         end=time.time() if running else s.get('end',s['start'])
         t(1275,158,duration(end-s['start']),24,ink,'mono','e')
-        detail='Длительность'
+        detail='Duration'
         if running:
             delay=max(0,int(end-s.get('end',s['start'])))
-            detail=f'Без вывода {duration(delay)}' if delay>=3 else 'Сейчас'
+            detail=f'No output for {duration(delay)}' if delay>=3 else 'Active'
         t(1275,199,detail,15,muted,'normal','e')
     if s.get('count'):
         ratio=min(1,s['done']/s['count'])
         if ratio:
             c.create_line(78,238,78+1444*ratio,238,width=3,fill=col,tags='data')
-        t(1096,288,'Изменения',21,ink,'bold')
-        t(1010,288,f"Файлы   {s['done']} / {s['count']}      Пропуски   {s['skip']}      Ошибки   {s['errors']}",16,muted,'normal','e')
+        t(1096,288,'Changes',21,ink,'bold')
+        t(1010,288,f"Files   {s['done']} / {s['count']}      Skipped   {s['skip']}      Errors   {s['errors']}",16,muted,'normal','e')
     elif s.get('start'):
-        stamp=datetime.fromtimestamp(s['start'],tz).strftime('Начало в %H:%M:%S')
+        stamp=datetime.fromtimestamp(s['start'],tz).strftime('Started at %H:%M:%S')
         for _,_,msg in reversed(s.get('lines',[])):
-            step=re.match(r'^\s*(?:Этап\s+)?(\d{1,7})\s*/\s*(\d{1,7})(?:\s|$)',msg)
+            step=re.match(r'^\s*(?:(?:Step|Этап)\s+)?(\d{1,7})\s*/\s*(\d{1,7})(?:\s|$)',msg)
             if step and 0<int(step[1])<=int(step[2]):
                 n,total=map(int,step.groups())
                 ratio=n/total
                 c.create_line(78,238,78+1444*ratio,238,width=4,fill=col,tags='data')
-                stamp=f'Этап {n} из {total}      {ratio:.0%}      '+stamp
+                stamp=f'Step {n} of {total}      {ratio:.0%}      '+stamp
                 break
         else:
-            if s.get('output'):stamp=f"Строк: {s['output']}      "+stamp
+            if s.get('output'):stamp=f"Lines: {s['output']}      "+stamp
         t(1010,288,stamp,16,muted,'normal','e')
     issues=s.get('issues',[])
     rows=s.get('lines',[])
@@ -126,7 +126,7 @@ def draw(s):
         t(131,350,short(issues[0][0],70),16,red,'bold')
         t(131,378,short(issues[0][1],83),16,ink)
         y=436
-    if not rows:t(119,y,'Здесь появится вывод следующего запуска.',17,muted)
+    if not rows:t(119,y,'Output will appear when the next task starts.',17,muted)
     for stamp,kind,msg in rows[-(9 if issues else 11):]:
         t(119,y,stamp,15,muted,'mono')
         color={'ok':green,'error':red,'skip':accent}.get(kind,muted)
@@ -134,7 +134,7 @@ def draw(s):
         t(253,y,short(msg,74),16,red if kind=='error' else ink,'mono')
         y+=42
     if not s.get('count'):
-        t(1096,288,'Недавние задачи',21,ink,'bold')
+        t(1096,288,'Recent tasks',21,ink,'bold')
         if draw.started!=s.get('start'):
             draw.started=s.get('start')
             draw.history=list(recent())
@@ -147,7 +147,7 @@ def draw(s):
         return
     changes=s.get('changes',[])
     t(1480,288,str(len(changes)),17,muted,'mono','e')
-    if not changes:t(1096,348,'Первый снимок проекта' if s.get('baseline') else 'Нет записей',17,muted)
+    if not changes:t(1096,348,'Initial project snapshot' if s.get('baseline') else 'No entries',17,muted)
     for i,(kind,path) in enumerate(changes[:5]):
         y=348+i*37
         t(1096,y,kind,18,{'+':green,'−':red,'~':accent}[kind],'mono')

@@ -3,13 +3,13 @@ $ErrorActionPreference='Stop'
 $lab=Join-Path $PSScriptRoot Invoke-Lab.ps1
 switch ($Mode) {
     Terminal {
-        & $lab -Task 'Терминал Debian' -Command @'
+        & $lab -Task 'Debian terminal' -Command @'
 w=$(xdotool search --classname "^labterm$" | head -1)
 if test -n "$w"; then timeout 4 xdotool windowmap --sync "$w" windowactivate --sync "$w"
 else nohup sh ~/.local/lab/terminal > ~/.local/lab/term.log 2>&1 </dev/null & fi
 '@
     }
-    Toggle { & $lab -Task 'Смена вида' 'xdotool key --clearmodifiers super+d' }
+    Toggle { & $lab -Task 'Switch view' 'xdotool key --clearmodifiers super+d' }
     { $_ -in 'Report','History' } { $report=& $lab -Background "python3 ~/.local/lab/panel.py $($Mode.ToLowerInvariant())" | ConvertFrom-Json
         if ($Full -or !$Brief) {return $report}
         $report | Select-Object -First 5 | ForEach-Object {

@@ -16,11 +16,11 @@ if ($Window -notmatch '^(0x[\da-fA-F]+|\d+)$' -or $ProcessId -le 1) {throw 'Prov
 $cmd+=" $Window $ProcessId"
 foreach($v in $Values){$cmd+=" '"+$v.Replace("'","'\''")+"'"}
 if($Action -in 'tree','watch'){ & $lab -Background $cmd; return }
-if($Action -eq 'close'){ & $lab -Task 'Закрытие окна' $cmd; return }
+if($Action -eq 'close'){ & $lab -Task 'Closing window' $cmd; return }
 if(!$OutFile){throw 'Provide a new PNG path for the result'}
 $path=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutFile)
 if((Test-Path -LiteralPath $path) -or $path -notlike '*.png'){throw 'Choose a new PNG file'}
-$png=& $lab -Task "Окно Debian · $Action" $cmd
+$png=& $lab -Task "Debian window · $Action" $cmd
 $bytes=[Convert]::FromBase64String($png)
 $file=[IO.File]::Open($path,'CreateNew','Write')
 try {$file.Write($bytes,0,$bytes.Length)} finally {$file.Dispose()}

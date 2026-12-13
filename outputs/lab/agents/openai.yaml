@@ -1,5 +1,4 @@
 interface:
   display_name: "Codex Lab"
-  short_description: "Сборки, тесты и окна Windows, Debian и Wine"
-  default_prompt: "Проверь состояние $lab на втором мониторе."
-
+  short_description: "Project builds, tests, logs, and window diagnostics"
+  default_prompt: "Use $lab to run local project checks and summarize the results."

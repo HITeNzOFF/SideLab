@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Command, [switch]$Background, [scriptblock]$Feed, [switch]$Live, [switch]$Full, [ValidateLength(1,48)][string]$Task='Выполняется команда')
+﻿param([Parameter(Mandatory)][string]$Command, [switch]$Background, [scriptblock]$Feed, [switch]$Live, [switch]$Full, [ValidateLength(1,48)][string]$Task='Running command')
 $ErrorActionPreference='Stop'
 $work = Join-Path (Split-Path $PSScriptRoot) work
 if (!$Background) {
