@@ -1,5 +1,6 @@
 ﻿param([string]$Python)
 $ErrorActionPreference='Stop'
+$PSNativeCommandUseErrorActionPreference=$false # Inspect expected nonzero exit codes explicitly.
 $Python=& "$PSScriptRoot/Resolve-Python.ps1" -Python $Python
 & "$PSScriptRoot/Test-LogLab.ps1"
 & $Python -E -s -X utf8 -B "$PSScriptRoot/desktop/test_formats.py"

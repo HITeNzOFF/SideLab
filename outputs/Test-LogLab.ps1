@@ -1,4 +1,5 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
+$PSNativeCommandUseErrorActionPreference=$false # Inspect expected nonzero exit codes explicitly.
 $watch="$PSScriptRoot/Watch-Lab.ps1"
 $options=@{Task='Test';Path=$PSScriptRoot;Local=$true}
 $lines=@(& $watch @options -Run {1..1000; 'Error A';'Error A';'warning B';'Ошибок: 0'})
@@ -17,4 +18,3 @@ try {
 } finally { Remove-Item -LiteralPath $path }
 $stream=@('private example','done' | & "$PSScriptRoot/Log-Lab.ps1" -Stream)
 if ($stream[0].progress -ne 1 -or $stream[0].ContainsKey('text')) {throw 'Progress must default to counts'}
-

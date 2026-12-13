@@ -1,6 +1,7 @@
 ﻿#requires -Version 7.4
 param([Parameter(Mandatory)][string]$Path,[ValidateSet('Auto','Skyrim','RimWorld','Files')][string]$Profile='Auto',[hashtable]$Originals=@{},[switch]$Guest,[string]$Python,[string]$ReportRoot,[switch]$Full)
 $ErrorActionPreference='Stop'
+$PSNativeCommandUseErrorActionPreference=$false # Inspect expected nonzero exit codes explicitly.
 $root=Get-Item -LiteralPath $Path
 if (!$root.PSIsContainer -or $root.Parent -eq $null -or $root.LinkType) { throw 'Choose a specific local project directory.' }
 $base=$root.FullName
