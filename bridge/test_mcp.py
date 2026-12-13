@@ -36,4 +36,28 @@ async def test():
                 assert await call("summarize_log",log="build")=="lines=2 errorLines=1 warningLines=1"
                 assert (await client.call_tool("summarize_log",{"log":"../build"})).isError
                 print("PASS stdio, discovery, validation, cache, redaction, alias rejection")
-asyncio.run(test())
+async def desktop():
+    args=["-I","-B",str(Path(__file__).with_name("sidelab.py")),sys.argv[2],sys.argv[1]]
+    async with stdio_client(StdioServerParameters(command=sys.executable,args=args)) as streams:
+        async with ClientSession(*streams) as client:
+            await client.initialize()
+            tools={t.name for t in (await client.list_tools()).tools}
+            async def controls():
+                result=await client.call_tool("window_controls",{})
+                assert not result.isError,result.content
+                return json.loads(result.content[0].text)["controls"]
+            rows=await controls()
+            button=next(c for c in rows if c["Name"]=="Run test")
+            if "window_action" not in tools:
+                assert "window_image" not in tools
+                print("PASS read-only session")
+                return
+            action={"action":"invoke","control":button["Control"],"name":"Wrong"}
+            assert (await client.call_tool("window_action",action)).isError
+            action["name"]="Run test"
+            result=await client.call_tool("window_action",action)
+            assert not result.isError and not json.loads(result.content[0].text)["FocusChanged"]
+            assert any(c["Name"]=="Lab / Passed" for c in await controls())
+            assert (await client.call_tool("window_image",{})).content[0].type=="image"
+            print("PASS MCP controls, rejected wrong name, click, readback and screenshot")
+asyncio.run(test() if len(sys.argv)==2 else desktop())

@@ -1,4 +1,4 @@
-﻿#requires -Version 7.4
+#requires -Version 7.4
 param([switch]$Fixture,[switch]$Separate)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -80,7 +80,9 @@ try {
     }
     if ($windows.Count -ne 1){throw 'No test window'}
     $argsLab=@{Window=$windows[0].Window;ProcessId=$child.Id}
+    $beforeView=[LabHostWindows]::GetForegroundWindow()
     & "$PSScriptRoot/View-Lab.ps1" @argsLab -Check
+    "Preview check kept foreground: $($beforeView -eq [LabHostWindows]::GetForegroundWindow())"
     $nodes=& $api tree @argsLab
     if (!$nodes) { throw "No elements found" }
     $btn=$nodes|Where-Object Name -eq 'Run test'
@@ -131,12 +133,3 @@ try {
     if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
     if (Test-Path -LiteralPath $png){Remove-Item -LiteralPath $png}
 }
-
-
-
-
-
-
-
-
-

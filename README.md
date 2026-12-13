@@ -2,7 +2,7 @@
 
 **Ask your coding assistant what broke without pasting the whole build log.**
 
-SideLab checks selected projects and summarizes logs on your Windows PC. Connect a local MCP client or use PowerShell directly. The optional second-monitor dashboard follows long tasks. Local checks work with one screen and no VM.
+SideLab checks selected projects and summarizes logs on your Windows PC. Connect a local MCP client or use PowerShell directly. The optional dashboard follows long tasks. Local checks work with one screen and no VM.
 
 [Download 0.2.0-rc1](https://github.com/HITeNzOFF/SideLab/releases/tag/v0.2.0-rc1) · [Connect an assistant](bridge/README.md) · [Window automation](outputs/lab/windows.md) · [Dashboard](outputs/lab/panel.md)
 
@@ -10,7 +10,7 @@ SideLab checks selected projects and summarizes logs on your Windows PC. Connect
 
 > Check main for invalid XML and JSON. How many files changed since the last scan? Summarize the build log without including log lines.
 
-The MCP server exposes three tools. It lists configured aliases, checks a project, and summarizes a log. The default response contains counts. To include filenames, diagnostics and log samples, enable details for a trusted configuration. Your assistant can send returned data to its model provider.
+The default MCP server exposes three tools. It lists configured aliases, checks a project, and summarizes a log. The default response contains counts. To include filenames, diagnostics and log samples, enable details for a trusted configuration. Your assistant can send returned data to its model provider.
 
 | Client | Integration | Verification |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ The MCP server exposes three tools. It lists configured aliases, checks a projec
 | VS Code | Generated servers JSON | Configuration tested, client unverified |
 | Other stdio MCP clients | Generated mcpServers JSON | Verify your client's configuration format |
 
-The MCP SDK test calls all three tools end to end. Desktop input, shell commands and VM control remain PowerShell operations. The MCP server cannot run arbitrary commands.
+The MCP SDK test calls all three tools end to end. You can also [share one separate Windows window](bridge/README.md#share-one-window) with a client. Reading controls, allowing actions and sending images have different permissions. Shell commands and VM control remain local PowerShell operations.
 
 ## PowerShell capabilities
 
@@ -28,7 +28,7 @@ The MCP SDK test calls all three tools end to end. Desktop input, shell commands
 | Run a build or test suite | Watch-Lab | Output summary and exit status, with full output on request |
 | Review a running job | Log-Lab | Warning and error counts, sample lines, and optional process monitoring |
 | Inspect a Windows application | Host-Lab, UI-Lab | Window details, control state, and changes between inspections |
-| Preview a window | View-Lab | A live view of one selected window on a second monitor |
+| Preview a window | View-Lab | A live view of one selected window in your preferred display mode |
 | Validate project files | Check-Lab | Format checks, a list of changes, and cached results |
 | Run a Linux task | Invoke-Lab | Command output from a configured Debian VM |
 
@@ -77,10 +77,10 @@ Additional [game mod profiles](outputs/lab/mods.md) cover Skyrim and RimWorld. T
 ## Optional environments
 
 - [Windows applications](outputs/lab/windows.md) covers selected windows and the experimental separate desktop.
-- [Guest dashboard](outputs/lab/panel.md) covers second-monitor output and task history.
+- [Guest dashboard](outputs/lab/panel.md) covers display modes and task history.
 - [Debian and Wine](outputs/lab/guest.md) covers guest applications and selected file transfers.
 
-The guest integration requires a preconfigured Hyper-V VM named Codex-Lab, a second monitor, OpenSSH, ThreadJob, Debian with X11, a lab account, and the [guest scripts](outputs/desktop) configured under ~/.local/lab. The distribution excludes the VM image and guest installer.
+The guest integration requires a preconfigured Hyper-V VM named Codex-Lab, OpenSSH, ThreadJob, Debian with X11, a lab account, and the [guest scripts](outputs/desktop) configured under ~/.local/lab. The distribution excludes the VM image and guest installer.
 
 The private work directory next to outputs must contain labkey (SSH private key), lab_host (verified known_hosts entry for codex-lab), vm.id (VM GUID), and vm.mac (hyphenated adapter MAC address). Keep this directory private. Dashboard timestamps use the guest system time zone. Startup may require UAC approval. Hyper-V saves the VM state after five idle minutes by default. Existing VM and cache names remain Codex-Lab for compatibility.
 
@@ -89,7 +89,8 @@ Start-Lab, Invoke-Lab, Panel-Lab, Watch-Lab without -Local, Check-Lab with -Gues
 ## Personalize SideLab
 
 - Give each workspace a different [MCP configuration](bridge/README.md) with its own aliases, profiles, timeout and output limits.
-- For the optional VM, put {"idleMinutes":10,"frameSeconds":2} in work/display.json. Idle time accepts 1–120 minutes and frame delay accepts 1–5 seconds. Defaults are 5 and 1. Changes apply on the next session.
+- Open **Settings.cmd** or right-click the viewer to configure display. Auto uses the second monitor when present and Compact on one screen. Second falls back to Window. Window is resizable. Compact starts in the bottom right. Headless skips the viewer. Close an existing viewer to apply changes at next launch.
+- Example work/display.json for the VM and separate-desktop preview: {"mode":"Auto","idleMinutes":10,"frameSeconds":2}. Idle time accepts 1–120 minutes and frame delay accepts 1–5 seconds. Defaults are 5 and 1. Changes apply on the next session.
 - Set SIDELAB_ACCENT to a six-digit hex color such as "#91c9ac" in the guest launcher environment before starting the dashboard.
 - Upgrading from Codex Lab? Keep the existing private work folder and VM name. Point the skill at the new outputs folder. Refresh the guest scripts separately if using the VM.
 

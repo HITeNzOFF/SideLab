@@ -1,7 +1,8 @@
-﻿#requires -Version 7.4
+#requires -Version 7.4
 [CmdletBinding(SupportsShouldProcess)]
-param([Parameter(Position=0,Mandatory)][ValidateSet('start','batch','list','tree','shot','set','invoke','toggle','close')][string]$Action,
-[hashtable[]]$Steps,[string]$Path,[string[]]$Arguments=@(),[ValidatePattern('^CodexLab_[0-9a-f]{32}\z')][string]$Desktop,
+param([Parameter(Position=0,Mandatory)][ValidateSet('start','stream','batch','list','tree','shot','set','invoke','toggle','close')][string]$Action,
+[ValidatePattern('^[0-9a-f]{32}\z')][string]$StreamId,[ValidateRange(1,5)][int]$Delay=1,
+[ValidateRange(1,300)][int]$Seconds=15,[hashtable[]]$Steps,[string]$Path,[string[]]$Arguments=@(),[ValidatePattern('^CodexLab_[0-9a-f]{32}\z')][string]$Desktop,
 [int]$ProcessId,[long]$Window,[string]$Control,[string]$Value,[string]$Name,[string]$OutFile,[int[]]$Crop,[string]$Filter,[switch]$Buttons)
 $ErrorActionPreference='Stop'
 if (!('LabDesktop' -as [type])) {
@@ -43,7 +44,7 @@ public static class LabDesktop {
         }
         return b.Append((char)92,n*2).Append((char)34).ToString();
     }
-    public static int Start(string name,string file,string dir,string[] args,bool worker) {
+    public static int Start(string name,string file,string dir,string[] args,bool worker,uint timeout=75000) {
         var cmd=new StringBuilder(Quote(file));
         foreach(string arg in args) cmd.Append(' ').Append(Quote(arg));
         var desk=worker?OpenDesktop(name,0,false,0x41):CreateDesktop(name,IntPtr.Zero,IntPtr.Zero,0,0xC3,IntPtr.Zero);
@@ -54,7 +55,7 @@ public static class LabDesktop {
             if(!CreateProcess(file,cmd,IntPtr.Zero,IntPtr.Zero,false,0x08000000,IntPtr.Zero,dir,ref si,out pi)) throw new Win32Exception();
             try {
                 if(worker) {
-                    if(WaitForSingleObject(pi.process,75000)!=0) {
+                    if(WaitForSingleObject(pi.process,timeout)!=0) {
                         using(var child=System.Diagnostics.Process.GetProcessById(pi.pid)) {
                             child.Kill();
                             child.WaitForExit();
@@ -99,7 +100,8 @@ foreach ($key in 'Steps','Window','Control','Value','Name','OutFile','Crop','Fil
     if ($PSBoundParameters.ContainsKey($key)) { if ($key -eq "Buttons") {$opts[$key]=[bool]$Buttons} else {$opts[$key]=$PSBoundParameters[$key]} }
 }
 $reply=Join-Path $env:TEMP ("Lab-"+[guid]::NewGuid()+".json")
-$request=@{desktop=$Desktop;action=$Action;options=$opts;reply=$reply;api="$PSScriptRoot/Host-Lab.ps1"}
+if ($Action -eq 'stream' -and !$StreamId) {throw 'Missing viewer pipe'}
+$request=@{stream=$StreamId;delay=$Delay;seconds=$Seconds;desktop=$Desktop;action=$Action;options=$opts;reply=$reply;api="$PSScriptRoot/Host-Lab.ps1"}
 $encoded=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($request|ConvertTo-Json -Depth 6 -Compress)))
 $worker={
     $ErrorActionPreference='Stop'
@@ -117,7 +119,19 @@ $worker={
         $needed=0
         $desk=[LabIdentity]::GetThreadDesktop([LabIdentity]::GetCurrentThreadId())
         if (![LabIdentity]::GetUserObjectInformation($desk,2,$name,256,[ref]$needed) -or $name.ToString() -cne $q.desktop) {throw 'Wrong desktop'}
-        if ($q.action -eq 'batch') {
+        if ($q.action -eq 'stream') {
+            $pipe=[IO.Pipes.NamedPipeClientStream]::new('.','SideLab-'+$q.stream,'Out')
+            try {
+                $pipe.Connect(5000)
+                $writer=[IO.StreamWriter]::new($pipe,[Text.Encoding]::ASCII)
+                $writer.AutoFlush=$true
+                $clock=[Diagnostics.Stopwatch]::StartNew()
+                do {
+                    $writer.WriteLine([string](& $q.api shot @argsLab -AsBase64))
+                    Start-Sleep -Seconds $q.delay
+                } while ($clock.Elapsed.TotalSeconds -lt $q.seconds)
+            } finally {$pipe.Dispose()}
+        } elseif ($q.action -eq 'batch') {
             if (!$argsLab.Steps) {throw 'Expected steps'}
             $data=& (Join-Path (Split-Path $q.api) UI-Lab.ps1) @argsLab -Timeout 5
         } elseif ($q.action -eq 'close') {
@@ -136,13 +150,11 @@ $worker={
 }
 $command=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($worker.ToString().Replace('PAYLOAD',$encoded)))
 try {
-    $null=[LabDesktop]::Start($Desktop,"$PSHOME/pwsh.exe",$PSScriptRoot,@('-NoProfile','-NonInteractive','-EncodedCommand',$command),$true)
+    $timeout=if ($Action -eq 'stream') {15000+1000*$Seconds} else {75000}
+    $null=[LabDesktop]::Start($Desktop,"$PSHOME/pwsh.exe",$PSScriptRoot,@('-NoProfile','-NonInteractive','-EncodedCommand',$command),$true,$timeout)
     $response=Get-Content -LiteralPath $reply -Raw | ConvertFrom-Json
     if ($response.error) {throw $response.error}
     if ($Action -in "list","tree") {foreach ($row in $response.data) {$row}} else {$response.data}
 } finally {
     if (Test-Path -LiteralPath $reply) {Remove-Item -LiteralPath $reply}
 }
-
-
-

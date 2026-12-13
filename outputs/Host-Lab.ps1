@@ -1,9 +1,9 @@
-﻿#requires -Version 7.4
+#requires -Version 7.4
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory,Position=0)][ValidateSet('list','tree','shot','set','invoke','toggle')][string]$Action,
     [long]$Window,[int]$ProcessId,[string]$ProcessName,
-    [string]$Control,[string]$Value,[string]$Name,[string]$OutFile,[int[]]$Crop,[string]$Filter,[switch]$Buttons
+    [string]$Control,[string]$Value,[string]$Name,[string]$OutFile,[int[]]$Crop,[string]$Filter,[switch]$Buttons,[switch]$AsBase64
 )
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing
@@ -59,7 +59,7 @@ if ($Action -eq 'list') {
 Confirm-LabWindow
 $h=[IntPtr]$Window
 if ($Action -eq 'shot') {
-    if (!$OutFile -or $OutFile -notlike '*.png' -or (Test-Path -LiteralPath $OutFile)){throw 'Choose a new PNG path.'}
+    if (!$AsBase64 -and (!$OutFile -or $OutFile -notlike '*.png' -or (Test-Path -LiteralPath $OutFile))){throw 'Choose a new PNG path.'}
     if ([LabHostWindows]::IsIconic($h)){throw 'Cannot capture a minimized window without restoring it.'}
     $rect=[int[]]::new(4)
     if (![LabHostWindows]::GetWindowRect($h,$rect)){throw 'Window bounds unavailable.'}
@@ -84,6 +84,13 @@ if ($Action -eq 'shot') {
             $piece=$bitmap.Clone($area,$bitmap.PixelFormat)
             $bitmap.Dispose()
             $bitmap=$piece
+        }
+        if ($AsBase64) {
+            $memory=[IO.MemoryStream]::new()
+            try {
+                $bitmap.Save($memory,[Drawing.Imaging.ImageFormat]::Png)
+                return [Convert]::ToBase64String($memory.ToArray())
+            } finally {$memory.Dispose()}
         }
         $path=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutFile)
         $file=[IO.File]::Open($path,'CreateNew','Write')
@@ -167,8 +174,3 @@ if ($open -and $Action -eq 'toggle') {
     } catch { $newState=$null }
 }
 [pscustomobject]@{Dispatched=$true;Action=$Action;Control=$Control;FocusChanged=$changed;WindowOpen=$open;Before=$oldState;After=$newState;ToggleVerified=($null -ne $newState -and $newState -ne $oldState)}
-
-
-
-
-

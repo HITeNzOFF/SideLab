@@ -1,10 +1,6 @@
 ﻿param([switch]$Check,[string]$Lease,[guid]$VmId,[ValidateRange(1,120)][int]$IdleMinutes=5)
 $ErrorActionPreference='Stop'
-Add-Type -AssemblyName System.Windows.Forms
-$display = [Windows.Forms.Screen]::AllScreens | Where-Object { !$_.Primary } | Select-Object -First 1
-if (!$display) { throw 'No secondary monitor.' }
-$r = $display.WorkingArea
-if ($Check) { $r; return }
+if ($Check) { Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Screen]::AllScreens; return }
 if (!$Lease -or !$VmId -or $VmId -eq [guid]::Empty) { throw 'Use Start-Lab.ps1' }
 function Get-LabGuest {
 $vm = Get-VM -Id $VmId -ErrorAction Stop

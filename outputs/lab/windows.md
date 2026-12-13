@@ -13,7 +13,7 @@ This workflow also applies to open DynDOLOD, TexGen, xLODGen, SSEEdit, and MO2 d
 
 ## Inspection and preview
 
-View-Lab.ps1 -Window <HWND> -ProcessId <PID> -Seconds 15 displays a local preview on a second monitor without input or window movement. Verify ownership and privacy first. A hidden pwsh process can host the viewer.
+View-Lab.ps1 -Window <HWND> -ProcessId <PID> -Seconds 15 displays a local preview in the selected display mode without input or window movement. Verify ownership and privacy first. Add -Desktop $session.Desktop for a Desktop-Lab window. This uses ThreadJob and a local pipe for periodic frames. A hidden pwsh process can host the viewer. Right-click for settings. Escape closes only the viewer.
 
 UI-Lab.ps1 -Window <HWND> -ProcessId <PID> returns 20 rows by default. Options include -Buttons, -Filter <partial name>, -Skip N, and -Limit N. Store the complete filtered result and pass -Previous $rows in the same process to compare states. The markers <= and => indicate removed and added rows. Verify truncated labels through Host-Lab tree. The shot action accepts -Crop X,Y,W,H within the window.
 

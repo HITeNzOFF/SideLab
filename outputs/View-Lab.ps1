@@ -1,6 +1,11 @@
-﻿param([switch]$Check,[ValidateRange(1,5)][int]$FrameSeconds=1,[ipaddress]$Address,[int]$GuardId,[long]$Window,[int]$ProcessId,[ValidateRange(1,300)][int]$Seconds=15)
+param([ValidatePattern('^CodexLab_[0-9a-f]{32}\z')][string]$Desktop,[switch]$Check,[ValidateRange(1,5)][int]$FrameSeconds=1,[ipaddress]$Address,[int]$GuardId,[long]$Window,[int]$ProcessId,[ValidateRange(1,300)][int]$Seconds=15)
 $ErrorActionPreference='Stop'
-Add-Type -AssemblyName System.Windows.Forms
+$display=& "$PSScriptRoot/Display-Lab.ps1"
+if ($display.mode -eq 'Headless') {return}
+if (!$PSBoundParameters.ContainsKey('FrameSeconds')) {$FrameSeconds=$display.frameSeconds}
+$screen=$display.screen
+if ($Desktop -and ($Window -le 0 -or $ProcessId -le 0)) {throw 'Expected Lab window and PID'}
+if (!('LabScreen' -as [type])) {
 Add-Type -ReferencedAssemblies ((Get-ChildItem "$PSHOME/ref/*.dll").FullName + @("System.Windows.Forms","System.Windows.Forms.Primitives","System.Drawing.Common","System.Private.Windows.Core","System.Private.Windows.GdiPlus")) -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -19,6 +24,10 @@ public class LabScreen : Form {
  [DllImport("dwmapi.dll")] static extern int DwmRegisterThumbnail(IntPtr dest,IntPtr src,out IntPtr thumb);
  [DllImport("dwmapi.dll")] static extern int DwmUpdateThumbnailProperties(IntPtr t,ref Props p);
  [DllImport("dwmapi.dll")] static extern int DwmUnregisterThumbnail(IntPtr t);
+ [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h,int attr,ref int value,int size);
+ protected override void OnHandleCreated(EventArgs e){
+  base.OnHandleCreated(e);int dark=1;DwmSetWindowAttribute(Handle,20,ref dark,4);
+ }
  public LabScreen(){DoubleBuffered=true;}
  protected override bool ShowWithoutActivation { get {return true;} }
  IntPtr thumb,source,child;
@@ -30,7 +39,7 @@ public class LabScreen : Form {
   var timer=new Timer();timer.Interval=1000;
   timer.Tick+=delegate {if(!IsWindow(source)||!IsWindow(child)||!IsWindowVisible(source)){timer.Stop();Close();}else Render();};
   timer.Start();
-  FormClosed+=delegate {timer.Dispose();DwmUnregisterThumbnail(thumb);};
+  Disposed+=delegate {timer.Dispose();DwmUnregisterThumbnail(thumb);};
  }
  void Render(){
   Rect a,b; GetWindowRect(source,out a);GetWindowRect(child,out b);
@@ -38,6 +47,7 @@ public class LabScreen : Form {
   if(w<=0||h<=0)return;
   var p=new Props();p.visible=1;p.opacity=255;
   p.src=new Rect{l=b.l-a.l,t=b.t-a.t,r=b.r-a.l,b=b.b-a.t};
+  int Width=ClientSize.Width,Height=ClientSize.Height;
   double scale=Math.Min((double)Width/w,(double)Height/h);
   int x=(Width-(int)Math.Round(w*scale))/2,y=(Height-(int)Math.Round(h*scale))/2;
   p.dst=new Rect{l=x,t=y,r=Width-x,b=Height-y};
@@ -46,29 +56,78 @@ public class LabScreen : Form {
  }
 }
 "@
-$screen=[Windows.Forms.Screen]::AllScreens | Where-Object { !$_.Primary } | Select-Object -First 1
-if(!$screen){throw 'No second monitor'}
-if ($Window) {
+}
+if ($Window -and !$Desktop) {
     if ($ProcessId -le 0 -or $Window -le 0) {throw 'Expected process id'}
     $match=& "$PSScriptRoot/Host-Lab.ps1" list -ProcessId $ProcessId | Where-Object Window -eq $Window
     if (!$match -or [LabHostWindows]::IsIconic([IntPtr]$Window)) {throw 'Invalid or minimized target'}
     $vm=@{MainWindowHandle=[IntPtr]$Window}
 } else {
-if (!$Address -or !$GuardId) { throw "Use Start-Lab.ps1" }
+if (!$Check -and !$Desktop -and (!$Address -or !$GuardId)) { throw "Use Start-Lab.ps1" }
 }
 $form=[LabScreen]::new()
 $form.Text='SideLab — View'
 if ($Window) {
     $form.Text='SideLab — Preview'
-    $form.ShowInTaskbar=$false
 }
-$form.FormBorderStyle='None'
 $form.StartPosition='Manual'
-$form.Bounds=$screen.Bounds
+if ($display.mode -eq 'Second') {
+    $monitorTimer=[Windows.Forms.Timer]::new()
+    $monitorTimer.Interval=1000
+    $monitorTimer.Add_Tick({
+        if ($screen.DeviceName -notin [Windows.Forms.Screen]::AllScreens.DeviceName) {$form.Close()}
+    })
+    $form.Add_Disposed({$monitorTimer.Dispose()})
+    if (!$Check) {$monitorTimer.Start()}
+    $form.FormBorderStyle='None'
+    $form.Bounds=$screen.Bounds
+    if ($Window) {$form.ShowInTaskbar=$false}
+} else {
+    $r=$screen.WorkingArea
+    $compact=$display.mode -eq 'Compact'
+    $width=if ($compact) {480} else {1080}
+    $width=[Math]::Min($width,[Math]::Min($r.Width-48,[int](($r.Height-80)*16/9)))
+    $form.ClientSize=[Drawing.Size]::new($width,[int]($width*9/16))
+    if ($compact) {
+        $form.Location=[Drawing.Point]::new(($r.Right-$form.Width-12),($r.Bottom-$form.Height-12))
+    } else {
+        $form.Location=[Drawing.Point]::new(($r.Left+($r.Width-$form.Width)/2),($r.Top+($r.Height-$form.Height)/2))
+    }
+}
+if ($Check -and !$Window -and !$Address) {
+    try {
+        if (!$screen.Bounds.Contains($form.Bounds)) {throw 'Viewer outside screen'}
+        return $display.mode
+    } finally {$form.Dispose()}
+}
+$menu=[Windows.Forms.ContextMenuStrip]::new()
+$menu.BackColor=[Drawing.Color]::FromArgb(32,33,38)
+$menu.ForeColor=[Drawing.Color]::Gainsboro
+$menu.ShowImageMargin=$false
+$settingsText='Display settings'
+$closeText='Close viewer    Esc'
+if ((Get-UICulture).TwoLetterISOLanguageName -eq 'ru') {
+    $settingsText='Настройки'
+    $closeText='Закрыть просмотр    Esc'
+}
+$menu.Items.Add($settingsText).Add_Click({ & "$PSScriptRoot/Display-Lab.ps1" -Edit })
+$menu.Items.Add($closeText).Add_Click({ $form.Close() })
+$form.ContextMenuStrip=$menu
 $form.BackColor=[Drawing.Color]::Black
 $form.KeyPreview=$true
 $form.Add_KeyDown({if($_.KeyCode -eq 'Escape'){$form.Close()}})
-if (!$Window) {
+if (!$Window -or $Desktop) {
+    if ($Desktop) {
+        $id=[guid]::NewGuid().ToString('N')
+        $pipe=[IO.Pipes.NamedPipeServerStream]::new("SideLab-$id",'In',1,'Byte','Asynchronous,CurrentUserOnly')
+        $connect=$pipe.WaitForConnectionAsync()
+        $options=@{Desktop=$Desktop;ProcessId=$ProcessId;Window=$Window;StreamId=$id;Delay=$FrameSeconds;Seconds=$Seconds}
+        $job=Start-ThreadJob -ArgumentList "$PSScriptRoot/Desktop-Lab.ps1",$options -ScriptBlock {
+            param($api,$opts)
+            & $api stream @opts
+        }
+        $reader=[IO.StreamReader]::new($pipe,[Text.Encoding]::ASCII)
+    } else {
     $guard=Get-Process -Id $GuardId
     $work=Join-Path (Split-Path $PSScriptRoot) work
     $psi=[Diagnostics.ProcessStartInfo]::new((Get-Command ssh.exe).Source)
@@ -79,6 +138,8 @@ if (!$Window) {
     $cmd='export DISPLAY=:0 XAUTHORITY=/home/lab/.Xauthority; while :; do scrot --format jpg -q 92 -o - | base64 -w0 || break; echo; sleep ' + $FrameSeconds + '; done'
     foreach ($arg in @('-n','-i','./labkey','-o','IdentitiesOnly=yes','-o','BatchMode=yes','-o','ConnectTimeout=5','-o','HostKeyAlias=codex-lab','-o','UserKnownHostsFile=./lab_host','-o','StrictHostKeyChecking=yes',"lab@$Address",$cmd)) { $psi.ArgumentList.Add($arg) }
     $stream=[Diagnostics.Process]::Start($psi)
+    $reader=$stream.StandardOutput
+    }
     $form.BackgroundImageLayout='Zoom'
     $form.BackColor=[Drawing.Color]::FromArgb(14,15,17)
     $timer=[Windows.Forms.Timer]::new()
@@ -90,31 +151,44 @@ if (!$Window) {
         try {
             $frame=[Drawing.Image]::FromStream($buffer)
             try {
-                if ($frame.Width -ne 1920 -or $frame.Height -ne 1080) {throw 'Unexpected display size'}
+                if (!$Desktop -and ($frame.Width -ne 1920 -or $frame.Height -ne 1080)) {throw 'Unexpected display size'}
                 $old=$form.BackgroundImage
                 $form.BackgroundImage=[Drawing.Bitmap]::new($frame)
                 if ($old) {$old.Dispose()}
             } finally {$frame.Dispose()}
         } finally {$buffer.Dispose()}
-        $script:pending=$stream.StandardOutput.ReadLineAsync()
+        $script:pending=$reader.ReadLineAsync()
         $script:lastFrame=[datetime]::UtcNow
     }
     $timer.Add_Tick({
         try {
-            if ($guard.HasExited -or $stream.HasExited -or ([datetime]::UtcNow-$script:lastFrame).TotalSeconds -gt 8) {$form.Close(); return}
+            if ((!$Desktop -and ($guard.HasExited -or $stream.HasExited)) -or ([datetime]::UtcNow-$script:lastFrame).TotalSeconds -gt 8) {$form.Close(); return}
             if ($script:pending.IsCompleted) { Read-LabFrame }
         } catch { $form.Close() }
     })
     try {
-        $script:pending=$stream.StandardOutput.ReadLineAsync()
+        if ($Desktop -and !$connect.Wait(10000)) {throw 'Desktop connection timeout'}
+        $script:pending=$reader.ReadLineAsync()
         if (!$script:pending.Wait(8000)) {throw 'Lab display timeout'}
         Read-LabFrame
+        if ($Check -and $Desktop) {
+            if (!$script:pending.Wait(8000)) {throw 'Missing second frame'}
+            Read-LabFrame
+        }
         $timer.Start()
         if (!$Check) {[Windows.Forms.Application]::Run($form)}
     } finally {
         $timer.Dispose()
-        if (!$stream.HasExited) {$stream.Kill()}
-        $stream.Dispose()
+        $reader.Dispose()
+        if ($Desktop) {
+            $pipe.Dispose()
+            $null=Wait-Job $job -Timeout ($FrameSeconds+2)
+            Remove-Job $job -Force
+        } else {
+            if (!$stream.HasExited) {$stream.Kill()}
+            $stream.Dispose()
+        }
+        if ($form.BackgroundImage) {$form.BackgroundImage.Dispose()}
         $form.Dispose()
     }
     return
@@ -125,7 +199,11 @@ if ($Window) {
     $timer=[Windows.Forms.Timer]::new()
     $timer.Interval=$Seconds*1000
     $timer.Add_Tick({$form.Close()})
-    $timer.Start()
+    if (!$Check) {$timer.Start()}
 }
-if($Check){$form.Dispose(); return}
-[Windows.Forms.Application]::Run($form)
+try {
+    if (!$Check) {[Windows.Forms.Application]::Run($form)}
+} finally {
+    $timer.Dispose()
+    $form.Dispose()
+}

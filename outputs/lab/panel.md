@@ -1,6 +1,6 @@
 # Guest dashboard
 
-Start-Lab.ps1 opens the guest viewer. Invoke-Lab and its clients check SSH and X11 and restore the second-monitor view before executing commands. Keep host key verification enabled. Hyper-V saves the guest state after five idle minutes by default. Configure idleMinutes (1–120) and frameSeconds (1–5) as integers in work/display.json. Settings apply to new sessions. Keep long tasks attached to Invoke-Lab or Watch-Lab because detached jobs pause with the VM.
+Display-Lab.ps1 -Edit selects Auto, Second, Compact, Window or Headless. Start-Lab.ps1 opens the guest viewer unless headless. Invoke-Lab and its clients check SSH and X11 before executing commands. Keep host key verification enabled. Hyper-V saves the guest state after five idle minutes by default. Configure idleMinutes (1–120) and frameSeconds (1–5) as integers in work/display.json. Settings apply to new sessions. Keep long tasks attached to Invoke-Lab or Watch-Lab because detached jobs pause with the VM.
 
 ## Task monitoring
 

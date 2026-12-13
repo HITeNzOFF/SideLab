@@ -1,14 +1,22 @@
-﻿#requires -Version 7.4
+#requires -Version 7.4
 param([ValidateSet('Claude','Codex','VSCode','JSON')][string]$Client='JSON',
       [string]$Config="$HOME/.sidelab/config.json",
       [string]$Project,[string]$Log,
+      [object]$Session,[long]$Window,[switch]$AllowActions,[switch]$AllowImage,
       [ValidateSet('Files','Auto','Skyrim','RimWorld')][string]$Profile='Files',
       [ValidateRange(1,20)][int]$Limit=4,[switch]$Details)
 $ErrorActionPreference='Stop'
 $uv=(Get-Command uv.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $Config=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Config)
+if (($Session -or $Window -or $AllowActions -or $AllowImage) -and (!$Session -or $Window -le 0)) {throw 'Provide a session and window together'}
 if (!(Test-Path -LiteralPath $Config)) {
     $settings=@{projects=@{};logs=@{};limit=$Limit;details=[bool]$Details;timeout=90}
+    if ($Session) {
+        $app=Get-Process -Id $Session.ProcessId
+        $selected=& "$PSScriptRoot/outputs/Desktop-Lab.ps1" list -Desktop $Session.Desktop -ProcessId $app.Id | Where-Object Window -eq $Window
+        if (!$selected -or $app.HasExited) {throw 'Window unavailable'}
+        $settings.desktop=@{Desktop=$Session.Desktop;ProcessId=$app.Id;Window=$Window;started=$app.StartTime.ToFileTimeUtc();actions=[bool]$AllowActions;image=[bool]$AllowImage}
+    }
     if ($Project) {
         $p=Get-Item -LiteralPath $Project
         if (!$p.PSIsContainer -or !$p.Parent -or $p.LinkType) {throw 'Choose a project folder'}
@@ -22,7 +30,7 @@ if (!(Test-Path -LiteralPath $Config)) {
     [void][IO.Directory]::CreateDirectory((Split-Path $Config))
     $stream=[IO.File]::Open($Config,'CreateNew','Write')
     try {$stream.Write([Text.Encoding]::UTF8.GetBytes(($settings|ConvertTo-Json -Depth 5)))} finally {$stream.Dispose()}
-} elseif ($Project -or $Log -or $PSBoundParameters.ContainsKey('Details') -or $PSBoundParameters.ContainsKey('Limit') -or $PSBoundParameters.ContainsKey('Profile')) {
+} elseif ($Session -or $Project -or $Log -or $PSBoundParameters.ContainsKey('Details') -or $PSBoundParameters.ContainsKey('Limit') -or $PSBoundParameters.ContainsKey('Profile')) {
     throw "Settings already exist. Edit $Config or choose another -Config."
 }
 $argv=@('run','--quiet','--no-project','--python','3.12','--script',"$PSScriptRoot/bridge/sidelab.py",$Config,"$PSHOME/pwsh.exe")

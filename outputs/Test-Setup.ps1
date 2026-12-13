@@ -1,4 +1,4 @@
-﻿#requires -Version 7.4
+#requires -Version 7.4
 $ErrorActionPreference='Stop'
 $root=[IO.Directory]::CreateTempSubdirectory('SideLab setup ').FullName
 try {
@@ -16,7 +16,7 @@ try {
     if (!$blocked) {throw 'Settings overwritten'}
     $work=New-Item -ItemType Directory -Path "$root/work"
     $out=New-Item -ItemType Directory -Path "$root/outputs"
-    Copy-Item "$PSScriptRoot/Start-Lab.ps1" $out
+    Copy-Item "$PSScriptRoot/Start-Lab.ps1","$PSScriptRoot/Display-Lab.ps1","$PSScriptRoot/View-Lab.ps1" $out
     foreach ($n in 'labkey','lab_host') {Set-Content "$work/$n" 'test'}
     Set-Content "$work/vm.id" ([guid]::NewGuid().ToString())
     Set-Content "$work/vm.mac" '00-00-00-00-00-00'
@@ -24,6 +24,21 @@ try {
     $blocked=$false
     try {& "$out/Start-Lab.ps1"} catch {$blocked=$_.Exception.Message -like 'frameSeconds must*'}
     if (!$blocked) {throw 'Invalid frame interval accepted'}
+    $one=@([pscustomobject]@{Primary=$true})
+    $two=$one+@([pscustomobject]@{Primary=$false})
+    foreach ($mode in 'Auto','Second','Compact','Window','Headless') {
+        @{mode=$mode} | ConvertTo-Json | Set-Content "$work/display.json"
+        & "$out/Display-Lab.ps1" -Edit -Check
+        $view=& "$out/View-Lab.ps1" -Check
+        $expectedView=(& "$out/Display-Lab.ps1").mode
+        if ($mode -eq 'Headless') {if ($view) {throw 'Unexpected viewer'}}
+        elseif ($view -ne $expectedView) {throw "Viewer mode mismatch $view"}
+        $single=& "$out/Display-Lab.ps1" -Screens $one
+        $dual=& "$out/Display-Lab.ps1" -Screens $two
+        $expected=if ($mode -eq 'Auto') {'Compact'} elseif ($mode -eq 'Second') {'Window'} else {$mode}
+        if (!$single.screen.Primary -or $single.mode -ne $expected -or ($dual.screen.Primary -eq ($mode -in 'Auto','Second'))) {throw "Mode failure $mode"}
+    }
+    'PASS one and two monitors, five modes'
     'PASS client settings, no overwrite, invalid display interval'
 } finally {
     if ((Split-Path $root -Leaf) -like 'SideLab setup *' -and (Split-Path $root) -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath())) {Remove-Item -LiteralPath $root -Recurse -Force}

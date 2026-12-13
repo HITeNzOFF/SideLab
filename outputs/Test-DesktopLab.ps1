@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference='Stop'
+$ErrorActionPreference='Stop'
 $api="$PSScriptRoot/Host-Lab.ps1"
 & $api list -ProcessId $PID | Out-Null
 $initial=[LabHostWindows]::GetForegroundWindow()
@@ -13,6 +13,7 @@ try {
     $w=& $api list @arg | Where-Object Title -eq "Lab UI test $($app.Id)"
     if (!$w){throw 'No separate window'}
     $arg.Window=$w.Window
+    & "$PSScriptRoot/View-Lab.ps1" @arg -Seconds 3 -FrameSeconds 1 -Check
     $nodes=& $api tree @arg
     $btn=$nodes | Where-Object Name -eq 'Run test'
     if (!$btn){throw 'No test button'}
@@ -47,6 +48,3 @@ try {
 } finally {
     if (!$app.HasExited) {$app.Kill();$app.WaitForExit()}
 }
-
-
-
