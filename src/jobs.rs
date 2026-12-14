@@ -54,7 +54,7 @@ pub fn demo(dir: &Path, seconds: u64) -> Result<i32> {
     run(
         dir,
         &[
-            "SideLab · 24 проверки".into(),
+            "SideLab · 24 checks".into(),
             std::env::current_exe()?.to_str().ok_or("Path")?.into(),
             "demo-worker".into(),
             seconds.to_string(),
@@ -243,13 +243,13 @@ fn archive(dir: &Path, s: &Value) -> Result<()> {
 }
 pub fn check(dir: &Path, root: &Path, profile: &str, cache: &Path) -> Result<Value> {
     let _lock = lock(dir)?;
-    let mut s = json!({"project":"SideLab","task":format!("Проверка · {profile}"),"status":"running","start":now(),"lines":[],"output":0});
+    let mut s = json!({"project":"SideLab","task":format!("Check · {profile}"),"status":"running","start":now(),"lines":[],"output":0});
     write(dir, &mut s)?;
     let result = crate::scan::check(root, profile, 4, cache);
     if let Ok(r) = &result {
         s["status"] = r["status"].clone();
         s["task"] = json!(format!(
-            "Проверка · {}",
+            "Check · {}",
             r["profile"].as_str().unwrap_or(profile)
         ));
         s["output"] = r["done"].clone();
@@ -257,12 +257,12 @@ pub fn check(dir: &Path, root: &Path, profile: &str, cache: &Path) -> Result<Val
             [
                 "",
                 "info",
-                format!("Файлов {}    Изменений {}", r["done"], r["changes"])
+                format!("Files {}    Changes {}", r["done"], r["changes"])
             ],
             [
                 "",
                 "info",
-                format!("Ошибок {}    Пропущено {}", r["errors"], r["skip"])
+                format!("Errors {}    Skipped {}", r["errors"], r["skip"])
             ]
         ]);
     } else {

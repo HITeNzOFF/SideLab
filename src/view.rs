@@ -372,12 +372,12 @@ fn draw(dc: HDC, r: RECT, s: &serde_json::Value) {
     let accent = 0xf7bbb4;
     let status = s["status"].as_str().unwrap_or("idle");
     let (label, color) = match status {
-        "ok" => ("Завершено", 0xacc991),
-        "running" => ("В работе", accent),
-        "error" => ("Ошибка", 0x979df0),
-        "skip" => ("Есть пропуски", muted),
-        "idle" => ("Ожидание", muted),
-        _ => ("Остановлено", muted),
+        "ok" => ("Completed", 0xacc991),
+        "running" => ("Running", accent),
+        "error" => ("Error", 0x979df0),
+        "skip" => ("Items skipped", muted),
+        "idle" => ("Idle", muted),
+        _ => ("Stopped", muted),
     };
     unsafe {
         let text = |x: i32, y: i32, right: i32, height: i32, bold: bool, c: u32, t: &str| {
@@ -452,11 +452,11 @@ fn draw(dc: HDC, r: RECT, s: &serde_json::Value) {
             size + 6,
             true,
             ink,
-            s["task"].as_str().unwrap_or("Нет активных задач"),
+            s["task"].as_str().unwrap_or("No active tasks"),
         );
         let count = s["output"].as_u64().unwrap_or(0);
         let desc = format!(
-            "{}   ·   Строк вывода  {count}   ·   Ошибок  {}",
+            "{}   ·   Output lines  {count}   ·   Errors  {}",
             s["profile"].as_str().unwrap_or("SideLab"),
             s["errors"].as_u64().unwrap_or(0)
         );

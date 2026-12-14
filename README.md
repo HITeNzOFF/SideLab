@@ -1,39 +1,146 @@
-# SideLab 0.3.0
+# SideLab
 
-Run a build, check a mod or inspect an approved application while keeping your keyboard and mouse free. SideLab uses Rust for the Windows CLI, settings, viewer, MCP server and Debian desktop. The Windows UI is in Russian. The CLI works in an ordinary terminal.
+**Run a task on Windows, follow it on another display, and keep working in your current window.**
 
-## Windows x64
+SideLab is a Rust toolkit for developers and AI assistants. It can monitor a build, check project files, summarize a log, or inspect a specific application window. Start with the Windows executable. Add an MCP client for assistant access or a Debian guest for a separate graphical session.
 
-Extract both executables together in a writable directory such as %USERPROFILE%\SideLab. Start SideLabUI.exe for the tray menu. Choose Настройки for display mode, frame interval and VM idle timeout. Auto fills a secondary display or uses a compact window on one display. Window and Compact stay on the main screen. Headless suppresses the viewer. Reopen the viewer after changing settings.
+[Latest release](https://github.com/HITeNzOFF/SideLab/releases/latest) · [CLI reference](RUST.md) · [MCP setup](bridge/README.md) · [Debian setup](outputs/lab/guest.md)
 
-Open the Windows dashboard from the tray and run these commands from the extracted directory.
+## A first run in 30 seconds
 
-```text
+1. Extract the **Windows x64** archive from [Releases](https://github.com/HITeNzOFF/SideLab/releases). Keep `SideLab.exe` and `SideLabUI.exe` together in a writable folder such as `%USERPROFILE%\SideLab`.
+2. Open `SideLabUI.exe`. Right-click the tray icon and select **Windows tasks**.
+3. Open Command Prompt in the extracted folder and run the following commands.
+
+```bat
 SideLab.exe demo 10
 SideLab.exe report
-SideLab.exe history
-SideLab.exe watch "Test suite" cargo test
-SideLab.exe check C:\Projects\Example Auto
-SideLab.exe log C:\Projects\Example\build.log
 ```
 
-The demo performs 24 checks in the specified number of seconds. Watch inherits your current working directory, consumes output and returns the child exit code. The dashboard stores counts and task titles. Keep private data out of titles. Only the demo displays its own step text. The latest 20 reports live in work/history. See [commands](RUST.md), [MCP configuration](bridge/README.md) and [agent skill](outputs/lab/SKILL.md).
+The dashboard should show 24 checks over ten seconds, ending with **Completed**. The report should contain `"output":24` and `"exit":0`. The demo tests hashing, text encoding, JSON, compression and Base64 locally. It needs no VM, game installation, AI account or administrator privileges.
 
-## Upgrade
+## Choose where the work runs
 
-Back up your existing installation and close its tray and viewer. Keep work and any VM credentials private. Replace the executables and update shortcuts to SideLabUI.exe with argument tray or settings. Replace older script integrations with the commands below. Update both ends if using the optional Debian guest. Client registration is manual.
+| Task | Where it runs | What to expect |
+| --- | --- | --- |
+| Track a build or test suite | Local Windows process | Watch line counts and the exit code while you work. |
+| Validate files or summarize a log | Local filesystem | Get a short report for the directory or log you selected. |
+| Inspect a new Windows application | Private Windows desktop | Open a separate instance and address its controls without switching the visible desktop. |
+| Inspect an application already running | Current Windows desktop | Select an exact process and window. The application can still raise dialogs or change focus. |
+| Click, type or drag in a separate session | Optional Debian VM | Input stays inside the guest. View its desktop or just its task report. |
 
-## Scope
+A private Windows desktop shares your account and filesystem. Run only trusted software there. Use the VM when you need a separate operating system. An application already running on Windows stays on Windows.
 
-Local tasks require no VM. An alternate Windows desktop separates input but shares your account and files. Only run trusted programs. Existing windows can still react to automation or open dialogs. Review each target and verify the outcome before retrying. The optional [guest](outputs/lab/guest.md) requires an existing Hyper-V VM and Windows OpenSSH. No VM disk, credentials, games or third-party applications are bundled.
+## Follow a real build
 
-## Build and test
+Run `watch` from the directory where you normally run the command. This example assumes a Rust project, Cargo on PATH and SideLab installed in the folder above.
 
-Use current stable Rust with MSVC and the Windows SDK on Windows x64.
+```bat
+cd /d C:\Projects\Example
+"%USERPROFILE%\SideLab\SideLab.exe" watch "Unit tests" cargo test
+echo Exit code %ERRORLEVEL%
+"%USERPROFILE%\SideLab\SideLab.exe" history
+```
+
+SideLab captures stdout and stderr, counts output lines and returns the child process's exit code. The dashboard shows the task title and counters. It displays individual steps for the built-in demo. For normal jobs, configure your build tool to write a log if you need the full output later.
+
+```bat
+"%USERPROFILE%\SideLab\SideLab.exe" log C:\Logs\build.log
+```
+
+Log summaries count lines matching error and warning patterns, including common Russian diagnostics. Review the underlying log before deciding what failed. The latest report is in `work/current.json`. SideLab keeps up to 20 recent reports in `work/history`. Use one monitored job at a time per installation.
+
+## One display or two
+
+Open **Settings** from the tray. Click a setting or use the arrow keys, then select **Save**. Right-click a viewer for quick adjustments. Press Esc in the viewer to close it.
+
+| Display mode | Behavior |
+| --- | --- |
+| **Auto** | Fills a secondary display when available. Otherwise opens a compact window. |
+| **Second display** | Uses a secondary display, with a regular window as fallback. |
+| **Window** | Opens a resizable window on the primary display. |
+| **Compact** | Places a smaller window near the lower-right corner of the primary display. |
+| **Headless** | Suppresses the viewer. CLI reports and history remain available. |
+
+The frame interval ranges from 1 to 5 seconds. A longer interval reduces capture frequency. Reopen the viewer to apply a new interval. Settings are saved in `work/display.json`. The VM idle timeout ranges from 1 to 120 minutes and defaults to 5 minutes.
+
+## Connect an assistant
+
+SideLab provides a local MCP server over standard input and output. A client with stdio MCP support can call the configured tools without a desktop-control extension. Start with a single project and an optional log. Use absolute local paths and keep the configuration outside your repository.
+
+```bat
+SideLab.exe init targets.json C:\Projects\Example C:\Logs\build.log
+SideLab.exe connect targets.json codex
+SideLab.exe connect targets.json claude
+SideLab.exe connect targets.json vscode
+```
+
+Run the `connect` command for your client. It prints a TOML fragment for Codex or a JSON fragment for Claude or VS Code. Merge the fragment into the client's MCP configuration and reload the client. Existing client settings are left untouched. See the [MCP guide](bridge/README.md) for aliases and permissions.
+
+Try asking your assistant:
+
+> List the SideLab targets. Check the project alias and summarize the log alias. Report failed and skipped checks separately. Leave the files unchanged.
+
+| Tool | Availability |
+| --- | --- |
+| `list_targets`, `check_project`, `summarize_log` | Available by default for configured aliases |
+| `window_controls` | Requires an explicitly shared private desktop window |
+| `window_action` | Requires permission to invoke, toggle or set a control |
+| `window_image` | Requires separate permission to share pixels |
+
+MCP does not expose a general command runner. For Codex users who also want local CLI workflows, copy [outputs/lab](outputs/lab) into your skills directory as `lab` and check the executable path in [SKILL.md](outputs/lab/SKILL.md). The skill and MCP server work independently.
+
+## Project and mod checks
+
+```bat
+SideLab.exe check C:\Projects\Example Files
+SideLab.exe check C:\Mods\Example Skyrim
+SideLab.exe check C:\Mods\Colony RimWorld
+SideLab.exe compare C:\References\Menu_english.txt C:\Mods\Example\Menu_russian.txt
+```
+
+| Profile | Coverage |
+| --- | --- |
+| `Files` | JSON and XML parsing |
+| `Skyrim` | JSON and XML, Papyrus script names, TES4 and DLL headers, SWF structure and translation tables |
+| `RimWorld` | JSON and XML parsing, including mod metadata and definitions |
+| `Auto` | Chooses a profile from the files it finds |
+
+The first run establishes a baseline. Repeat the check after editing to see changes. SideLab hashes eligible files and reuses successful checks when their inputs match. A changed English reference also invalidates its paired Russian translation check.
+
+A zero exit code means the selected checks passed. Inspect `status`, `errors`, `skip` and `issues` on other results. An empty selection or a missing translation reference needs attention. Static checks cannot establish runtime compatibility, load order, script compilation or visual correctness in a game.
+
+## Optional Debian workspace
+
+The **Debian x64** archive contains a Rust guest executable and small shell helpers for an existing Hyper-V VM. Follow the [guest guide](outputs/lab/guest.md) for the VM name, SSH host verification, X11 prerequisites and installation paths. The archive excludes the VM image, keys, Wine and third-party applications.
+
+```bat
+SideLab.exe guest probe
+SideLab.exe guest demo 10
+SideLab.exe guest report
+```
+
+Choose **Debian tasks** for a report or **Debian desktop** for the graphical session. Starting a stopped VM may trigger Windows elevation. SideLab requests a saved state after inactivity when its own guard started the VM. For detached jobs, keep `guest wait JOB` running until the job finishes. Wine support depends on the application and its dependencies.
+
+## Privacy and troubleshooting
+
+- **Keep credentials out of task titles, arguments and shared windows.** MCP clients may forward results to their model provider. Leave `details` disabled unless you intend to share filenames and log samples.
+- **No viewer appears.** Check `SideLab.exe mode` and select a visible mode. Open the appropriate viewer from the tray. A job can finish with the viewer closed.
+- **A scan returns empty.** Select a directory containing supported files. Hidden, linked and common build directories are excluded.
+- **A control is missing or an action times out.** Refresh the [window tree](outputs/lab/windows.md) and verify the application's state before retrying. Some applications expose limited accessibility information.
+- **A guest connection fails.** Verify the VM identity, SSH host key and network reachability. Keep host-key verification enabled.
+
+## Upgrade and build
+
+Back up `work` and your MCP configuration. Close the tray and viewer before replacing both Windows executables. Update the optional guest separately. For installations predating 0.3.0, replace script-based shortcuts with `SideLabUI.exe tray` and `SideLabUI.exe settings`. The Rust release requires neither PowerShell nor Python.
+
+Build on Windows x64 with stable Rust, the MSVC toolchain and the Windows SDK.
 
 ```text
 cargo test --release --locked
 cargo build --release --locked
 ```
 
-Build the guest from the same checkout on Linux x64 with `cargo build --release --locked --manifest-path guest/Cargo.toml`. On x64 Windows the published guest was cross-compiled with the x86_64-unknown-linux-musl target and CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER set to rust-lld. Run sidelab-guest selftest and desktop-check inside the guest. The ignored Windows fixture runs as a child of the isolated_window test.
+The Windows integration suite starts its GUI fixture on a private desktop. The fixture is marked ignored for direct runs because the isolation test launches it separately.
+
+Build the guest from the same checkout on Linux x64 with `cargo build --release --locked --manifest-path guest/Cargo.toml`. For cross-compilation from Windows, install the `x86_64-unknown-linux-musl` Rust target, set `CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER` to `rust-lld` and add `--target x86_64-unknown-linux-musl`. Run `sidelab-guest selftest` and `sidelab-guest desktop-check` in the guest.

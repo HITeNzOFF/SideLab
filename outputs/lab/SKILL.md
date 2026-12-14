@@ -1,6 +1,6 @@
 ---
 name: lab
-description: SideLab, /lab, фоновые тесты, сборки, логи, проверка модов, выбранные окна и второй монитор.
+description: SideLab, /lab, background tests, builds, logs, mod checks, selected windows and secondary displays.
 ---
 
 Use ~/SideLab/SideLab.exe. Read only the relevant note. Keep output short. If unavailable, explain and continue locally without taking input.

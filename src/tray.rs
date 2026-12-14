@@ -11,6 +11,7 @@ use windows_sys::Win32::{
 };
 pub const MODES: [&str; 5] = ["Auto", "Second", "Window", "Compact", "Headless"];
 
+pub const MODE_LABELS: [&str; 5] = ["Auto", "Second display", "Window", "Compact", "Headless"];
 pub static FILE: OnceLock<PathBuf> = OnceLock::new();
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
@@ -18,7 +19,7 @@ pub fn wide(s: &str) -> Vec<u16> {
 pub fn menu(hwnd: HWND, viewer: bool) -> Result<()> {
     let path = FILE.get().ok_or("Missing path")?;
     let cfg = settings(path)?;
-    let names = ["Авто", "Второй экран", "Окно", "Компактный", "Без окна"];
+
     let mut choices = Vec::new();
     unsafe {
         let popup = CreatePopupMenu();
@@ -35,22 +36,26 @@ pub fn menu(hwnd: HWND, viewer: bool) -> Result<()> {
             );
         };
         for (i, m) in MODES.iter().enumerate() {
-            add("mode", json!(m), names[i]);
+            add("mode", json!(m), MODE_LABELS[i]);
         }
         AppendMenuW(popup, MF_SEPARATOR, 0, null());
         for n in 1..=5 {
-            add("frameSeconds", json!(n), &format!("Кадр каждые {n} с"));
+            add("frameSeconds", json!(n), &format!("Frame interval · {n} s"));
         }
         AppendMenuW(popup, MF_SEPARATOR, 0, null());
         for n in [1, 5, 10, 30, 60, 120] {
-            add("idleMinutes", json!(n), &format!("Сон ВМ через {n} мин"));
+            add(
+                "idleMinutes",
+                json!(n),
+                &format!("Save VM after {n} min of inactivity"),
+            );
         }
         AppendMenuW(popup, MF_SEPARATOR, 0, null());
-        AppendMenuW(popup, MF_STRING, 104, wide("Настройки…").as_ptr());
+        AppendMenuW(popup, MF_STRING, 104, wide("Settings…").as_ptr());
         if !viewer {
-            AppendMenuW(popup, MF_STRING, 101, wide("Задачи Windows").as_ptr());
-            AppendMenuW(popup, MF_STRING, 102, wide("Задачи Debian").as_ptr());
-            AppendMenuW(popup, MF_STRING, 103, wide("Экран Debian").as_ptr());
+            AppendMenuW(popup, MF_STRING, 101, wide("Windows tasks").as_ptr());
+            AppendMenuW(popup, MF_STRING, 102, wide("Debian tasks").as_ptr());
+            AppendMenuW(popup, MF_STRING, 103, wide("Debian desktop").as_ptr());
             AppendMenuW(popup, MF_SEPARATOR, 0, null());
         }
         AppendMenuW(
@@ -58,9 +63,9 @@ pub fn menu(hwnd: HWND, viewer: bool) -> Result<()> {
             MF_STRING,
             100,
             wide(if viewer {
-                "Закрыть просмотр"
+                "Close viewer"
             } else {
-                "Закрыть SideLab в трее"
+                "Exit SideLab tray"
             })
             .as_ptr(),
         );
@@ -108,7 +113,7 @@ unsafe extern "system" fn callback(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                 if menu(hwnd, false).is_err() {
                     MessageBoxW(
                         hwnd,
-                        wide("Не удалось обновить настройки").as_ptr(),
+                        wide("Could not update settings.").as_ptr(),
                         wide("SideLab").as_ptr(),
                         MB_ICONERROR,
                     );
@@ -167,7 +172,7 @@ pub fn run(file: PathBuf) -> Result<()> {
             hIcon: LoadIconW(null_mut(), IDI_APPLICATION),
             ..Default::default()
         };
-        let tip = wide("SideLab · Настройки");
+        let tip = wide("SideLab · Settings");
         icon.szTip[..tip.len()].copy_from_slice(&tip);
         if Shell_NotifyIconW(NIM_ADD, &icon) == 0 {
             return Err("Tray unavailable".into());

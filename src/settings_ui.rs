@@ -9,17 +9,17 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{Controls::*, WindowsAndMessaging::*},
 };
-const NAMES: [&str; 5] = ["Авто", "Второй экран", "Окно", "Компактный", "Без окна"];
+
 fn label(v: &Value, id: i32) -> String {
     match id {
         10 => format!(
-            "Режим просмотра     ·     {}",
-            NAMES[MODES.iter().position(|&s| v["mode"] == s).unwrap()]
+            "Display mode     ·     {}",
+            tray::MODE_LABELS[MODES.iter().position(|&s| v["mode"] == s).unwrap()]
         ),
-        11 => format!("Интервал кадров     ·     {} с", v["frameSeconds"]),
-        12 => format!("Сон после простоя ВМ     ·     {} мин", v["idleMinutes"]),
-        1 => "Сохранить".into(),
-        _ => "Отмена".into(),
+        11 => format!("Frame interval     ·     {} s", v["frameSeconds"]),
+        12 => format!("Save VM after {} min of inactivity", v["idleMinutes"]),
+        1 => "Save".into(),
+        _ => "Cancel".into(),
     }
 }
 fn change(v: &mut Value, id: i32, delta: i64) {
@@ -83,7 +83,7 @@ unsafe extern "system" fn callback(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                         if persist(tray::FILE.get().unwrap(), v).is_err() {
                             MessageBoxW(
                                 h,
-                                wide("Не удалось сохранить настройки").as_ptr(),
+                                wide("Could not save settings.").as_ptr(),
                                 wide("SideLab").as_ptr(),
                                 MB_ICONERROR,
                             );
@@ -141,7 +141,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         let h = CreateWindowExW(
             0,
             class.as_ptr(),
-            wide("SideLab   /   Настройки").as_ptr(),
+            wide("SideLab   /   Settings").as_ptr(),
             WS_CAPTION | WS_SYSMENU,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -182,7 +182,11 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             (1, 214, 242, 196),
         ] {
             let (class, title, style) = if id == 0 {
-                ("STATIC", "Клик или ← → для изменения".into(), 0)
+                (
+                    "STATIC",
+                    "Click or use ← and → to change a setting".into(),
+                    0,
+                )
             } else {
                 ("BUTTON", label(&v, id), WS_TABSTOP | BS_OWNERDRAW as u32)
             };

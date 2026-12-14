@@ -78,24 +78,24 @@ impl Canvas {
             1250,
             19,
             muted,
-            s["task"].as_str().unwrap_or("Ожидание задачи"),
+            s["task"].as_str().unwrap_or("Waiting for a task"),
         );
         let (label, col) = match s["status"].as_str() {
-            Some("running") => ("В работе", accent),
-            Some("ok") => ("Завершено", 0x91c9ac),
-            Some("error") => ("Ошибка", 0xf09d97),
-            Some("skip") => ("Пропуски", muted),
-            _ => ("Ожидание", muted),
+            Some("running") => ("Running", accent),
+            Some("ok") => ("Completed", 0x91c9ac),
+            Some("error") => ("Error", 0xf09d97),
+            Some("skip") => ("Items skipped", muted),
+            _ => ("Idle", muted),
         };
         self.text(1310, 182, 1500, 22, col, label);
-        self.text(118, 297, 490, 22, ink, "Ход работы");
+        self.text(118, 297, 490, 22, ink, "Progress");
         self.text(
             740,
             297,
             1030,
             17,
             muted,
-            &format!("Строк вывода   {}", s["output"].as_u64().unwrap_or(0)),
+            &format!("Output lines   {}", s["output"].as_u64().unwrap_or(0)),
         );
         for (i, row) in s["lines"]
             .as_array()
@@ -125,7 +125,7 @@ impl Canvas {
                 row[2].as_str().unwrap_or(""),
             )
         }
-        self.text(1094, 297, 1500, 22, ink, "Недавние задачи");
+        self.text(1094, 297, 1500, 22, ink, "Recent tasks");
         for (i, row) in history.iter().take(5).enumerate() {
             self.text(
                 1094,
@@ -137,7 +137,7 @@ impl Canvas {
             )
         }
         self.rect(1094, 546, 386, 1, 0x34353b);
-        self.text(1094, 600, 1480, 22, ink, "Ресурсы гостя");
+        self.text(1094, 600, 1480, 22, ink, "Guest resources");
         let mem = fs::read_to_string("/proc/meminfo").unwrap_or_default();
         let kb = |key: &str| {
             mem.lines()
@@ -153,7 +153,7 @@ impl Canvas {
             1500,
             18,
             muted,
-            &format!("Память     {} / {} МиБ", used / 1024, total / 1024),
+            &format!("Memory     {} / {} MiB", used / 1024, total / 1024),
         );
         self.rect(1094, 682, 380, 3, 0x34353b);
         self.rect(1094, 682, (380 * used / total.max(1)) as usize, 3, accent);
@@ -165,7 +165,7 @@ impl Canvas {
             18,
             muted,
             &format!(
-                "Нагрузка за 1 мин     {}",
+                "1-minute load average     {}",
                 load.split_whitespace().next().unwrap_or("—")
             ),
         );
