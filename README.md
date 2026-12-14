@@ -17,7 +17,7 @@ SideLab.exe demo 10
 SideLab.exe report
 ```
 
-The dashboard should show 24 checks over ten seconds, ending with **Completed**. The report should contain `"output":24` and `"exit":0`. The demo tests hashing, text encoding, JSON, compression and Base64 locally. It needs no VM, game installation, AI account or administrator privileges.
+The dashboard should show 24 checks over ten seconds, ending with **Completed**. The report should contain `"output":24` and `"exit":0`. The demo tests hashing, text encoding, JSON, compression and Base64 locally. It needs no VM, AI account or administrator privileges.
 
 ## Choose where the work runs
 
@@ -48,7 +48,7 @@ SideLab captures stdout and stderr, counts output lines and returns the child pr
 "%USERPROFILE%\SideLab\SideLab.exe" log C:\Logs\build.log
 ```
 
-Log summaries count lines matching error and warning patterns, including common Russian diagnostics. Review the underlying log before deciding what failed. The latest report is in `work/current.json`. SideLab keeps up to 20 recent reports in `work/history`. Use one monitored job at a time per installation.
+Log summaries count lines matching error and warning patterns, including common diagnostics in English and Russian. Review the underlying log before deciding what failed. The latest report is in `work/current.json`. SideLab keeps up to 20 recent reports in `work/history`. Use one monitored job at a time per installation.
 
 ## One display or two
 
@@ -90,25 +90,17 @@ Try asking your assistant:
 
 MCP does not expose a general command runner. For Codex users who also want local CLI workflows, copy [outputs/lab](outputs/lab) into your skills directory as `lab` and check the executable path in [SKILL.md](outputs/lab/SKILL.md). The skill and MCP server work independently.
 
-## Project and mod checks
+## Validate project files
+
+Before a build, check the JSON and XML files in a configuration directory. Run the same command after an edit to see which files changed.
 
 ```bat
-SideLab.exe check C:\Projects\Example Files
-SideLab.exe check C:\Mods\Example Skyrim
-SideLab.exe check C:\Mods\Colony RimWorld
-SideLab.exe compare C:\References\Menu_english.txt C:\Mods\Example\Menu_russian.txt
+SideLab.exe check C:\Projects\Example\config Files
 ```
 
-| Profile | Coverage |
-| --- | --- |
-| `Files` | JSON and XML parsing |
-| `Skyrim` | JSON and XML, Papyrus script names, TES4 and DLL headers, SWF structure and translation tables |
-| `RimWorld` | JSON and XML parsing, including mod metadata and definitions |
-| `Auto` | Chooses a profile from the files it finds |
+The first run establishes a baseline. Later runs reuse successful checks for unchanged files. Look at `changes` to see how many files changed and `cached` to see how many checks SideLab reused.
 
-The first run establishes a baseline. Repeat the check after editing to see changes. SideLab hashes eligible files and reuses successful checks when their inputs match. A changed English reference also invalidates its paired Russian translation check.
-
-A zero exit code means the selected checks passed. Inspect `status`, `errors`, `skip` and `issues` on other results. An empty selection or a missing translation reference needs attention. Static checks cannot establish runtime compatibility, load order, script compilation or visual correctness in a game.
+A zero exit code means the selected checks passed. For any other result, inspect `status`, `issues` and `skip`. If the selection is empty, check the directory and file extensions. Run your application's tests to verify that it accepts the configuration.
 
 ## Optional Debian workspace
 
