@@ -46,6 +46,7 @@ pub fn menu(hwnd: HWND, viewer: bool) -> Result<()> {
             add("idleMinutes", json!(n), &format!("Сон ВМ через {n} мин"));
         }
         AppendMenuW(popup, MF_SEPARATOR, 0, null());
+        AppendMenuW(popup, MF_STRING, 104, wide("Настройки…").as_ptr());
         if !viewer {
             AppendMenuW(popup, MF_STRING, 101, wide("Задачи Windows").as_ptr());
             AppendMenuW(popup, MF_STRING, 102, wide("Задачи Debian").as_ptr());
@@ -79,6 +80,12 @@ pub fn menu(hwnd: HWND, viewer: bool) -> Result<()> {
         PostMessageW(hwnd, WM_NULL, 0, 0);
         if cmd == 100 {
             DestroyWindow(hwnd);
+        } else if cmd == 104 {
+            use std::os::windows::process::CommandExt;
+            std::process::Command::new(std::env::current_exe()?)
+                .arg("settings")
+                .creation_flags(0x08000000)
+                .spawn()?;
         } else if !viewer && (101..=103).contains(&cmd) {
             use std::os::windows::process::CommandExt;
             let source = ["dashboard", "dashboard-guest", "guest"][(cmd - 101) as usize];

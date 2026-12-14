@@ -1,0 +1,241 @@
+use crate::{
+    tray::{MODES, wide},
+    *,
+};
+use std::ptr::{null, null_mut};
+use windows_sys::Win32::{
+    Foundation::*,
+    Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*},
+    System::LibraryLoader::GetModuleHandleW,
+    UI::{Controls::*, WindowsAndMessaging::*},
+};
+const NAMES: [&str; 5] = ["Авто", "Второй экран", "Окно", "Компактный", "Без окна"];
+fn label(v: &Value, id: i32) -> String {
+    match id {
+        10 => format!(
+            "Режим просмотра     ·     {}",
+            NAMES[MODES.iter().position(|&s| v["mode"] == s).unwrap()]
+        ),
+        11 => format!("Интервал кадров     ·     {} с", v["frameSeconds"]),
+        12 => format!("Сон после простоя ВМ     ·     {} мин", v["idleMinutes"]),
+        1 => "Сохранить".into(),
+        _ => "Отмена".into(),
+    }
+}
+fn change(v: &mut Value, id: i32, delta: i64) {
+    if id == 10 {
+        let i = MODES.iter().position(|&s| v["mode"] == s).unwrap();
+        v["mode"] = json!(MODES[(i as i64 + delta).rem_euclid(5) as usize]);
+    } else {
+        let (k, max) = if id == 11 {
+            ("frameSeconds", 5)
+        } else {
+            ("idleMinutes", 120)
+        };
+        v[k] = json!((v[k].as_i64().unwrap() - 1 + delta).rem_euclid(max) + 1)
+    }
+}
+unsafe extern "system" fn callback(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_DRAWITEM => {
+                let item = &*(l as *const DRAWITEMSTRUCT);
+                let dc = item.hDC;
+                let focus = item.itemState & ODS_FOCUS != 0;
+                let brush = CreateSolidBrush(if item.itemState & ODS_SELECTED != 0 {
+                    0x55403a
+                } else if item.CtlID == 1 {
+                    0x493e27
+                } else {
+                    0x272421
+                });
+                FillRect(dc, &item.rcItem, brush);
+                DeleteObject(brush);
+                let mut text = [0u16; 160];
+                let n = GetWindowTextW(item.hwndItem, text.as_mut_ptr(), 160);
+                let old = SelectObject(dc, SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as _);
+                SetBkMode(dc, TRANSPARENT as _);
+                SetTextColor(dc, 0xf3eeeb);
+                let mut r = item.rcItem;
+                DrawTextW(
+                    dc,
+                    text.as_ptr(),
+                    n,
+                    &mut r,
+                    DT_CENTER | DT_SINGLELINE | DT_VCENTER,
+                );
+                SelectObject(dc, old);
+                if focus {
+                    DrawFocusRect(dc, &r);
+                }
+                1
+            }
+            WM_CTLCOLORSTATIC => {
+                SetTextColor(w as _, 0xc7bcb8);
+                SetBkMode(w as _, TRANSPARENT as _);
+                GetClassLongPtrW(h, GCLP_HBRBACKGROUND) as _
+            }
+            WM_COMMAND => {
+                let id = (w & 65535) as i32;
+                let v = &mut *(GetWindowLongPtrW(h, GWLP_USERDATA) as *mut Value);
+                match id {
+                    1 => {
+                        if persist(tray::FILE.get().unwrap(), v).is_err() {
+                            MessageBoxW(
+                                h,
+                                wide("Не удалось сохранить настройки").as_ptr(),
+                                wide("SideLab").as_ptr(),
+                                MB_ICONERROR,
+                            );
+                        } else {
+                            DestroyWindow(h);
+                        }
+                    }
+                    2 => {
+                        DestroyWindow(h);
+                    }
+                    10..=12 => {
+                        change(v, id, if w >> 16 == 1 { -1 } else { 1 });
+                        let b = GetDlgItem(h, id);
+                        SetWindowTextW(b, wide(&label(v, id)).as_ptr());
+                        InvalidateRect(b, null(), 1);
+                    }
+                    _ => {}
+                }
+                0
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                0
+            }
+            _ => DefWindowProcW(h, msg, w, l),
+        }
+    }
+}
+pub fn run(file: PathBuf, test: bool) -> Result<()> {
+    let mut v = settings(&file)?;
+    tray::FILE.set(file).map_err(|_| "Settings already open")?;
+    unsafe {
+        let class = wide("SideLab.Settings.3");
+        if !test {
+            let prev = FindWindowW(class.as_ptr(), null());
+            if !prev.is_null() {
+                ShowWindow(prev, SW_RESTORE);
+                SetForegroundWindow(prev);
+                return Ok(());
+            }
+        }
+        let instance = GetModuleHandleW(null());
+        let brush = CreateSolidBrush(0x181615);
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(callback),
+            hInstance: instance,
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            hbrBackground: brush,
+            lpszClassName: class.as_ptr(),
+            ..Default::default()
+        };
+        if RegisterClassW(&wc) == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let h = CreateWindowExW(
+            0,
+            class.as_ptr(),
+            wide("SideLab   /   Настройки").as_ptr(),
+            WS_CAPTION | WS_SYSMENU,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            444,
+            356,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        if h.is_null() {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        SetWindowLongPtrW(h, GWLP_USERDATA, (&mut v as *mut Value) as _);
+        DwmSetWindowAttribute(h, 20, (&1i32 as *const i32).cast(), 4);
+        let font = CreateFontW(
+            -17,
+            0,
+            0,
+            0,
+            400,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            5,
+            0,
+            wide("Segoe UI").as_ptr(),
+        );
+        for (id, x, y, width) in [
+            (0, 18, 18, 392),
+            (10, 18, 56, 392),
+            (11, 18, 112, 392),
+            (12, 18, 168, 392),
+            (2, 18, 242, 184),
+            (1, 214, 242, 196),
+        ] {
+            let (class, title, style) = if id == 0 {
+                ("STATIC", "Клик или ← → для изменения".into(), 0)
+            } else {
+                ("BUTTON", label(&v, id), WS_TABSTOP | BS_OWNERDRAW as u32)
+            };
+            let b = CreateWindowExW(
+                0,
+                wide(class).as_ptr(),
+                wide(&title).as_ptr(),
+                WS_CHILD | WS_VISIBLE | style,
+                x,
+                y,
+                width,
+                46,
+                h,
+                id as _,
+                instance,
+                null(),
+            );
+            if b.is_null() {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            SendMessageW(b, WM_SETFONT, font as _, 1);
+        }
+        if test {
+            let before = v.clone();
+            for id in 10..=12 {
+                SendMessageW(h, WM_COMMAND, id, 0);
+                assert_ne!(before, v);
+                SendMessageW(h, WM_COMMAND, id + 65536, 0);
+                assert_eq!(before, v)
+            }
+            DestroyWindow(h);
+        } else {
+            ShowWindow(h, SW_SHOW);
+            let mut m = MSG::default();
+            while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+                let id = GetDlgCtrlID(m.hwnd);
+                if m.message == WM_KEYDOWN && (10..=12).contains(&id) && matches!(m.wParam, 37 | 39)
+                {
+                    SendMessageW(
+                        h,
+                        WM_COMMAND,
+                        id as usize + if m.wParam == 37 { 65536 } else { 0 },
+                        0,
+                    );
+                    continue;
+                }
+                if IsDialogMessageW(h, &m) == 0 {
+                    TranslateMessage(&m);
+                    DispatchMessageW(&m);
+                }
+            }
+        }
+        DeleteObject(font);
+    }
+    Ok(())
+}

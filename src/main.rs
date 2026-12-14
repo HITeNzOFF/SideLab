@@ -2,6 +2,8 @@ mod formats;
 mod jobs;
 mod mcp;
 mod scan;
+mod settings_ui;
+mod setup;
 mod transfer;
 mod tray;
 mod view;
@@ -46,6 +48,9 @@ fn settings(path: &Path) -> Result<Value> {
 fn save(path: &Path, key: &str, v: Value) -> Result<()> {
     let mut d = settings(path)?;
     d[key] = v;
+    persist(path, &d)
+}
+fn persist(path: &Path, d: &Value) -> Result<()> {
     let dir = path.parent().ok_or("No settings directory")?;
     fs::create_dir_all(dir)?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
@@ -72,7 +77,7 @@ fn main() -> Result<()> {
         }
         Ok(dir)
     };
-    let usage = "Use watch LABEL EXE [ARG...] | history | report | view dashboard | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] | mcp CONFIG";
+    let usage = "Use demo [SECONDS] | watch LABEL EXE [ARG...] | history | report | view dashboard | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] | settings | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|vscode] | mcp CONFIG";
     match args.first().map(String::as_str) {
         Some("view" | "view-check") => {
             view::run(file.clone(), &args[1..], args[0] == "view-check", vm_dir()?)?
@@ -92,16 +97,21 @@ fn main() -> Result<()> {
             }
         }
         Some("host") => println!("{}", window::host(&args[1..])?),
+        Some("demo") => std::process::exit(jobs::demo(
+            file.parent().unwrap(),
+            args.get(1).map(|s| s.parse()).transpose()?.unwrap_or(120),
+        )?),
+        Some("demo-worker") => jobs::demo_worker(args.get(1).ok_or("Duration")?.parse()?)?,
         Some("watch") => std::process::exit(jobs::watch(file.parent().unwrap(), &args[1..])?),
         Some("history") => println!("{}", json!(jobs::history(file.parent().unwrap())?)),
         Some("report") => println!("{}", read(&file.with_file_name("current.json"))?),
         Some("vm-guard") if args.len() == 2 => vm::guard(&vm_dir()?, args[1].parse()?)?,
         Some("guest") if args.len() > 1 => vm::guest(&vm_dir()?, &args[1..])?,
         Some("check") if (2..=3).contains(&args.len()) => {
-            let r = scan::check(
+            let r = jobs::check(
+                file.parent().unwrap(),
                 Path::new(&args[1]),
                 args.get(2).map(String::as_str).unwrap_or("Auto"),
-                4,
                 &cache()?,
             )?;
             println!("{r}");
@@ -109,7 +119,35 @@ fn main() -> Result<()> {
                 std::process::exit(1)
             }
         }
-        Some("log") if args.len() == 2 => println!("{}", scan::log(Path::new(&args[1]), 0)?),
+        Some("log") if (2..=4).contains(&args.len()) => {
+            if args.len() > 2 {
+                use windows::Win32::System::Threading::*;
+                let seconds = args
+                    .get(3)
+                    .map(|s| s.parse::<u32>())
+                    .transpose()?
+                    .unwrap_or(300);
+                if !(1..=86400).contains(&seconds) {
+                    return Err("Timeout".into());
+                }
+                unsafe {
+                    let h = OpenProcess(PROCESS_SYNCHRONIZE, false, args[2].parse()?)?;
+                    let state = WaitForSingleObject(h, seconds * 1000);
+                    windows::Win32::Foundation::CloseHandle(h)?;
+                    if state != windows::Win32::Foundation::WAIT_OBJECT_0 {
+                        return Err("Process wait failed or timed out".into());
+                    }
+                }
+            }
+            println!(
+                "{}",
+                if args[1] == "-" {
+                    scan::summarize(std::io::stdin().lock(), 0)?
+                } else {
+                    scan::log(Path::new(&args[1]), 0)?
+                }
+            )
+        }
         Some("start") if args.len() > 1 => println!("{}", window::start(&args[1..])?),
         Some("stream") if args.len() == 7 => {
             let seconds = args[5].parse::<u64>()?;
@@ -124,6 +162,7 @@ fn main() -> Result<()> {
             "{}",
             window::worker(&serde_json::from_reader(std::io::stdin().lock())?)?
         ),
+        Some("init" | "compare" | "connect" | "share") => setup::run(&args)?,
         Some("mcp") if args.len() == 2 => mcp::serve(read(Path::new(&args[1]))?)?,
         Some("mode") if args.len() <= 2 => {
             if let Some(mode) = args.get(1) {
@@ -131,6 +170,7 @@ fn main() -> Result<()> {
             }
             println!("{}", settings(&file)?)
         }
+        Some("settings" | "settings-check") => settings_ui::run(file, args[0] == "settings-check")?,
         Some("tray") | None => tray::run(file)?,
         _ => return Err(usage.into()),
     }

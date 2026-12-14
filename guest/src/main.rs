@@ -1,3 +1,5 @@
+mod access;
+mod desktop;
 use base64::Engine;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -24,8 +26,16 @@ fn x(args: &[&str]) -> Result<String> {
         .trim()
         .to_string())
 }
+fn wmctrl() -> Result<String> {
+    let p = std::env::var("HOME")? + "/.local/lab/wine/usr/bin/wmctrl";
+    Ok(if std::path::Path::new(&p).is_file() {
+        p
+    } else {
+        "/usr/bin/wmctrl".into()
+    })
+}
 fn windows() -> Result<Vec<Value>> {
-    let wm = std::env::var("HOME")? + "/.local/lab/wine/usr/bin/wmctrl";
+    let wm = wmctrl()?;
     let mut items = vec![];
     for line in String::from_utf8_lossy(&output(&wm, &["-lpGx"])?).lines() {
         let p = line.split_whitespace().collect::<Vec<_>>();
@@ -60,6 +70,12 @@ fn window(a: &[String]) -> Result<()> {
     };
     let w = target()?;
     let arg = |i: usize| a.get(i).map(String::as_str).ok_or("Argument");
+    if op == "tree" {
+        let v = access::tree(pid, w["title"].as_str().ok_or("Title")?)?;
+        target()?;
+        println!("{v}");
+        return Ok(());
+    }
     if op == "watch" {
         for _ in 0..arg(3)?.parse::<u8>()?.clamp(1, 60) {
             println!("{}", target()?);
@@ -68,10 +84,7 @@ fn window(a: &[String]) -> Result<()> {
         return Ok(());
     }
     if op == "close" {
-        output(
-            &(std::env::var("HOME")? + "/.local/lab/wine/usr/bin/wmctrl"),
-            &["-ic", &format!("0x{wid:x}")],
-        )?;
+        output(&wmctrl()?, &["-ic", &format!("0x{wid:x}")])?;
         return Ok(());
     }
     if !matches!(
@@ -229,21 +242,38 @@ fn main() -> Result<()> {
     let home = PathBuf::from(std::env::var_os("HOME").ok_or("HOME")?);
     let dir = home.join(".local/lab");
     let apps = home.join(".local/share/codex-lab/win64/drive_c/Lab");
+    if matches!(
+        a.first().map(String::as_str),
+        Some("desktop" | "watch" | "demo" | "check" | "reveal")
+    ) {
+        if let Ok(ids) = x(&["search", "--classname", "^labterm$"]) {
+            for id in ids.split_whitespace() {
+                x(&["windowunmap", id])?;
+            }
+        }
+    }
     match a.first().map(String::as_str) {
+        Some("reveal") => (),
         Some("import") => transfer::receive(&apps, &a[1..], std::io::stdin().lock())?,
         Some("run" | "status" | "wait") => app(&apps, &dir, &a)?,
+        Some("desktop" | "desktop-check") => desktop::run(&dir, a[0] == "desktop-check")?,
         Some("probe") => println!(
             "SideLab {} {}",
             env!("CARGO_PKG_VERSION"),
             x(&["getdisplaygeometry"])?
         ),
+        Some("demo") => std::process::exit(jobs::demo(
+            &dir,
+            a.get(1).map(|s| s.parse()).transpose()?.unwrap_or(120),
+        )?),
+        Some("demo-worker") => jobs::demo_worker(a.get(1).ok_or("Duration")?.parse()?)?,
         Some("watch") => std::process::exit(jobs::watch(&dir, &a[1..])?),
         Some("history") => println!("{}", json!(jobs::history(&dir)?)),
         Some("report") => println!("{}", fs::read_to_string(dir.join("current.json"))?),
         Some("window") => window(&a[1..])?,
         Some("log") if a.len() == 2 => println!("{}", scan::log(a[1].as_ref(), 0)?),
         Some("check") if a.len() == 3 => {
-            let r = scan::check(a[1].as_ref(), &a[2], 4, &dir.join("rust-cache"))?;
+            let r = jobs::check(&dir, a[1].as_ref(), &a[2], &dir.join("rust-cache"))?;
             println!("{r}");
             if r["status"] != "ok" {
                 std::process::exit(1)

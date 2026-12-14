@@ -45,17 +45,94 @@ pub fn history(dir: &Path) -> Result<Vec<Value>> {
         .collect()
 }
 pub fn watch(dir: &Path, args: &[String]) -> Result<i32> {
+    run(dir, args, false)
+}
+pub fn demo(dir: &Path, seconds: u64) -> Result<i32> {
+    if seconds > 300 {
+        return Err("Demo duration 0..300 seconds".into());
+    }
+    run(
+        dir,
+        &[
+            "SideLab · 24 проверки".into(),
+            std::env::current_exe()?.to_str().ok_or("Path")?.into(),
+            "demo-worker".into(),
+            seconds.to_string(),
+        ],
+        true,
+    )
+}
+pub fn demo_worker(seconds: u64) -> Result<()> {
+    use base64::Engine;
+    use flate2::{
+        Compression,
+        read::{GzDecoder, ZlibDecoder},
+        write::{GzEncoder, ZlibEncoder},
+    };
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+    if seconds > 300 {
+        return Err("Duration".into());
+    }
+    let start = Instant::now();
+    for i in 0..24 {
+        let text = format!("Lab • {i}").repeat(256);
+        let b = text.as_bytes();
+        let mut decoded = vec![];
+        let step = match i / 4 {
+            0 => {
+                let mut h = Sha256::new();
+                for chunk in b.chunks(37) {
+                    h.update(chunk)
+                }
+                assert_eq!(h.finalize(), Sha256::digest(b));
+                "SHA-256"
+            }
+            1 => {
+                assert_eq!(String::from_utf8(b.to_vec())?, text);
+                "UTF-8"
+            }
+            2 => {
+                assert_eq!(
+                    serde_json::from_slice::<String>(&serde_json::to_vec(&text)?)?,
+                    text
+                );
+                "JSON"
+            }
+            3 => {
+                let mut e = GzEncoder::new(vec![], Compression::fast());
+                e.write_all(b)?;
+                GzDecoder::new(&e.finish()?[..]).read_to_end(&mut decoded)?;
+                assert_eq!(b, decoded);
+                "Gzip"
+            }
+            4 => {
+                let codec = base64::engine::general_purpose::STANDARD;
+                assert_eq!(codec.decode(codec.encode(b))?, b);
+                "Base64"
+            }
+            _ => {
+                let mut e = ZlibEncoder::new(vec![], Compression::fast());
+                e.write_all(b)?;
+                ZlibDecoder::new(&e.finish()?[..]).read_to_end(&mut decoded)?;
+                assert_eq!(b, decoded);
+                "Zlib"
+            }
+        };
+        println!("{:02} / 24    {step}    ✓", i + 1);
+        std::thread::sleep(
+            std::time::Duration::from_millis(seconds * 1000 * (i + 1) / 24)
+                .saturating_sub(start.elapsed()),
+        )
+    }
+    Ok(())
+}
+fn run(dir: &Path, args: &[String], demo: bool) -> Result<i32> {
     let title = args.first().ok_or("Expected task")?;
     if title.len() > 160 || args.len() < 2 {
         return Err("Expected title and executable".into());
     }
-    fs::create_dir_all(dir.join("history"))?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("watch.lock"))?;
-    lock.try_lock().map_err(|_| "Another task is active")?;
+    let _lock = lock(dir)?;
     let mut s = json!({"project":"SideLab","profile":std::env::consts::OS,"task":title,"status":"running","start":now(),"pid":std::process::id(),"lines":[],"output":0,"errors":0,"skip":0,"changes":[],"issues":[]});
     write(dir, &mut s)?;
     let mut run = || -> Result<i32> {
@@ -84,7 +161,18 @@ pub fn watch(dir: &Path, args: &[String]) -> Result<i32> {
             }
             n += 1;
             s["output"] = json!(n);
-            if n == 1 || last.elapsed().as_secs() >= 1 {
+            if demo {
+                let lines = s["lines"].as_array_mut().unwrap();
+                if lines.len() >= 10 {
+                    lines.remove(0);
+                }
+                lines.push(json!([
+                    "",
+                    "progress",
+                    String::from_utf8_lossy(&buf).trim()
+                ]));
+                write(dir, &mut s)?;
+            } else if n == 1 || last.elapsed().as_secs() >= 1 {
                 s["lines"] = json!([["", "progress", format!("Lines received: {n}")]]);
                 write(dir, &mut s)?;
                 last = Instant::now()
@@ -98,8 +186,39 @@ pub fn watch(dir: &Path, args: &[String]) -> Result<i32> {
     s["status"] = json!(if code == 0 { "ok" } else { "error" });
     s["errors"] = json!(u8::from(code != 0));
     s["exit"] = json!(code);
-    s["lines"] = json!([["", "info", format!("Exit code: {code}")]]);
+    if !demo || code != 0 {
+        s["lines"] = json!([["", "info", format!("Exit code: {code}")]]);
+    }
     write(dir, &mut s)?;
+    archive(dir, &s)?;
+    println!("lines={} exit={code}", s["output"]);
+    result
+}
+#[test]
+fn monitor() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    #[cfg(windows)]
+    let args = ["test", "cmd.exe", "/d", "/c", "echo private & exit /b 7"];
+    #[cfg(unix)]
+    let args = ["test", "sh", "-c", "echo private;exit 7"];
+    assert_eq!(watch(dir.path(), &args.map(String::from))?, 7);
+    let h = history(dir.path())?;
+    assert_eq!(h[0]["output"], 1);
+    assert!(!h[0].to_string().contains("private"));
+    Ok(())
+}
+
+fn lock(dir: &Path) -> Result<fs::File> {
+    fs::create_dir_all(dir.join("history"))?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("watch.lock"))?;
+    lock.try_lock().map_err(|_| "Another task is active")?;
+    Ok(lock)
+}
+fn archive(dir: &Path, s: &Value) -> Result<()> {
     let history = dir.join("history");
     let mut archive = tempfile::NamedTempFile::new_in(&history)?;
     serde_json::to_writer(&mut archive, &s)?;
@@ -120,19 +239,36 @@ pub fn watch(dir: &Path, args: &[String]) -> Result<i32> {
     for path in old.iter().rev().skip(20) {
         fs::remove_file(path)?
     }
-    println!("lines={} exit={code}", s["output"]);
-    result
-}
-#[test]
-fn monitor() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    #[cfg(windows)]
-    let args = ["test", "cmd.exe", "/d", "/c", "echo private & exit /b 7"];
-    #[cfg(unix)]
-    let args = ["test", "sh", "-c", "echo private;exit 7"];
-    assert_eq!(watch(dir.path(), &args.map(String::from))?, 7);
-    let h = history(dir.path())?;
-    assert_eq!(h[0]["output"], 1);
-    assert!(!h[0].to_string().contains("private"));
     Ok(())
+}
+pub fn check(dir: &Path, root: &Path, profile: &str, cache: &Path) -> Result<Value> {
+    let _lock = lock(dir)?;
+    let mut s = json!({"project":"SideLab","task":format!("Проверка · {profile}"),"status":"running","start":now(),"lines":[],"output":0});
+    write(dir, &mut s)?;
+    let result = crate::scan::check(root, profile, 4, cache);
+    if let Ok(r) = &result {
+        s["status"] = r["status"].clone();
+        s["task"] = json!(format!(
+            "Проверка · {}",
+            r["profile"].as_str().unwrap_or(profile)
+        ));
+        s["output"] = r["done"].clone();
+        s["lines"] = json!([
+            [
+                "",
+                "info",
+                format!("Файлов {}    Изменений {}", r["done"], r["changes"])
+            ],
+            [
+                "",
+                "info",
+                format!("Ошибок {}    Пропущено {}", r["errors"], r["skip"])
+            ]
+        ]);
+    } else {
+        s["status"] = json!("error")
+    }
+    write(dir, &mut s)?;
+    archive(dir, &s)?;
+    result
 }

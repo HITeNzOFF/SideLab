@@ -1,7 +1,3 @@
-# Game mod validation
+# Mods
 
-Select a specific mod directory within the project. Exclude full drives, entire MO2 collections, account directories, and secrets. Run Check-Lab.ps1 -Path <folder> -Profile Skyrim or RimWorld before and after edits with the same path and profile. Auto selects a profile based on file names. Checks run locally by default.
-
-Review current.json in the reported directory after a failure. Confirm the project and timestamp. Explain empty selections and skipped files. Static checks do not establish compilation success, conflict resolution, or in-game behavior.
-
-RimWorld checks include XML syntax. Skyrim checks include translation tables, SWF files, and DLL headers. Each *_russian.txt file uses a neighboring *_english.txt reference when available. External references use -Originals @{'example_russian.txt'='C:\References\example_english.txt'}. Missing originals result in a skipped comparison.
+Run check DIR Skyrim or check DIR RimWorld before and after changes to a selected mod. Inspect status, errors, changes and skip. Skyrim checks include translation tables, SWF and DLL headers. Pair *_russian.txt with *_english.txt or use compare ORIGINAL TRANSLATION for an external reference. Missing originals count as skips. RimWorld checks include XML parsing. Static checks do not confirm compilation, load order or in-game behavior.

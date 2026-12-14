@@ -176,7 +176,7 @@ fn call(c: &Value, p: &Value) -> Result<Value> {
         ),
     }
 }
-pub fn serve(c: Value) -> Result<()> {
+pub fn validate(c: &Value) -> Result<()> {
     if !c.is_object()
         || c.get("timeout")
             .is_some_and(|v| !(5..=600).contains(&v.as_u64().unwrap_or(0)))
@@ -212,6 +212,10 @@ pub fn serve(c: Value) -> Result<()> {
             return Err("Bad session".into());
         }
     }
+    Ok(())
+}
+pub fn serve(c: Value) -> Result<()> {
+    validate(&c)?;
     let mut input = io::stdin().lock();
     let mut ready = false;
     loop {

@@ -65,6 +65,9 @@ pub fn log(p: &Path, limit: usize) -> Result<String> {
     if !matches!(ext(p).as_str(), "txt" | "out" | "log") {
         return Err("Expected text log".into());
     }
+    summarize(BufReader::new(open(p)?), limit)
+}
+pub fn summarize(mut r: impl BufRead, limit: usize) -> Result<String> {
     let zero = Regex::new(
         r"(?i)\b(0|no) (errors?|warnings?|failures?)\b|\b(errors?|warnings?|failed|ошибок|предупреждений)\s*[:=]\s*0\b",
     )?;
@@ -72,7 +75,7 @@ pub fn log(p: &Path, limit: usize) -> Result<String> {
     let warn = Regex::new(r"(?i)\b(warn(ings?)?|предупрежд\w*)\b")?;
     let (mut n, mut e, mut w) = (0, 0, 0);
     let mut samples = Vec::new();
-    let mut r = BufReader::new(open(p)?);
+
     let mut line = String::new();
     loop {
         line.clear();

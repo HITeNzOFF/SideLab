@@ -1,20 +1,18 @@
-# Debian and Wine
+# Optional Debian x64 guest
 
-The reference environment uses Wine 10 x64 through ~/.local/bin/lab-wine with the prefix ~/.local/share/codex-lab/win64. The built-in notepad.exe was tested on the reference system. Compatibility with other tools varies.
+Use an existing VM named Codex-Lab, account lab, X11 display :0, Openbox and SSH key authentication. The Windows work directory needs vm.id (VM GUID), vm.mac (hyphenated MAC), labkey (private SSH key with restricted permissions) and lab_host (verified known_hosts entry for codex-lab). An existing setup can use work/vm-root.txt pointing to an absolute local directory named work. The VM must be reachable through the Windows IPv4 neighbor table. A stopped VM can prompt for UAC. SideLab requests save after idle only if its guard started the VM. Keep a guest wait JOB active for longer detached jobs.
 
-Wine installation does not authorize third-party executables. Game launches, restarts, and saved games require separate approval. Keep working builds read-only and verify backups before edits. Launch approved applications through Invoke-Lab.ps1 with nohup and redirected stdin, stdout, and stderr. Use ~/.local/lab/access-env for accessible GTK applications.
+Install xdotool, wmctrl, scrot, DejaVu Sans, coreutils and util-linux. Extract the guest archive and install from its root in the guest.
 
-## Guest windows
+```sh
+mkdir -p ~/.local/lab
+install -m 700 sidelab-guest desktop/start desktop/access-env desktop/terminal desktop/lab-wine ~/.local/lab/
+~/.local/lab/sidelab-guest selftest
+DISPLAY=:0 ~/.local/lab/sidelab-guest desktop-check
+```
 
-1. Window-Lab.ps1 list returns X11 ID, PID, class, title, and size. Match the exact target and task. Stop on ambiguity. IDs are session-specific.
-2. Window-Lab.ps1 tree $id $processId reads AT-SPI controls. Wine may lack a tree. Window-Lab.ps1 shot $id $processId -OutFile <new absolute PNG path> activates the window only in the guest.
-3. Use the same target and a new PNG for each action. Options include click -Values X,Y, type -Values 'text', key -Values ctrl+s, drag -Values X1,Y1,X2,Y2, scroll -Values X,Y,count, and focus. Coordinates are window-relative. Keep secrets out of arguments. After errors or focus changes, check list and the capture before any further input.
-4. Window-Lab.ps1 watch $id $processId -Values 10 monitors the title and process state for ten seconds. A sleeping process may still be healthy. Verify saved output, logs, and exit status. Use close only for an authorized window and confirm with list. Keep guest input inside the guest.
+Use the start script once in your graphical session. Merge desktop/autostart into Openbox only after checking the display name and resolution. The reference setup uses Virtual-1 at 1920×1080. The optional terminal uses xterm. The optional access-env expects a local AT-SPI installation under ~/.local/lab/access/usr and dbus-daemon. The optional lab-wine expects a local x64 Wine tree under ~/.local/lab/wine/usr and a prepared prefix ~/.local/share/codex-lab/win64. Link ~/.local/bin/lab-wine to ~/.local/lab/lab-wine if using Wine.
 
-## Portable Windows x64 applications
+From Windows run guest probe, guest demo 10, guest watch LABEL EXE [ARGS], guest check DIR PROFILE, guest report or guest history. Use guest reveal to hide the Lab terminal. Use guest window list and match both X11 ID and PID. Use guest window ACTION ID PID [ARGS] with tree, shot, focus, click X Y, drag X Y X Y, scroll X Y COUNT, key KEY, type TEXT, watch SECONDS or close. Input acts inside Debian. Inspect the returned base64 PNG after input. AT-SPI needs a matching accessible title and PID. Wine may expose no controls.
 
-App-Lab.ps1 import <name> -Root <directory> -Files <selected relative paths> verifies SHA-256 and copies selected files to C:\Lab\<name> inside Wine. Names accept up to 48 ASCII letters, digits, hyphens, and underscores, beginning with a letter or digit. Exclude secrets, full profiles, and saved games.
-
-App-Lab.ps1 run <name> -Exe <relative path> -Arguments <array> returns a job ID. Check Window-Lab list and App-Lab.ps1 status <job>. Keep App-Lab.ps1 wait <job> active for long jobs to prevent idle suspension. Verify the exit status, ~/.local/lab/runs/<job>/output.log, and output files.
-
-Wine does not inherit the host MO2 virtual file system. For an active MO2 profile, use Host-Lab with existing windows and authorized application commands. Avoid automatic duplicate launches.
+Use import NAME ROOT RELATIVE_FILE ... for an explicitly selected set of approved files. Use guest run NAME RELATIVE_EXE [ARGS], then guest status JOB or guest wait JOB. Only trusted x64 executables. Verify logs and files after completion. Never infer game or save access from a tool launch.

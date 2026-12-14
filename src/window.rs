@@ -32,7 +32,7 @@ fn confirm(h: HWND, pid: u32) -> Result<()> {
     }
     Ok(())
 }
-fn shot(h: HWND, pid: u32) -> Result<Value> {
+fn shot(h: HWND, pid: u32, crop: &Value) -> Result<Value> {
     let mut rect = RECT::default();
     let (w, height, rgb) = unsafe {
         GetWindowRect(h, &mut rect)?;
@@ -71,6 +71,29 @@ fn shot(h: HWND, pid: u32) -> Result<Value> {
         (w, height, rgb)
     };
     confirm(h, pid)?;
+    let (w, height, rgb) = if crop.is_null() {
+        (w, height, rgb)
+    } else {
+        let rect = crop
+            .as_array()
+            .ok_or("Crop")?
+            .iter()
+            .map(|n| n.as_u64().and_then(|v| i32::try_from(v).ok()))
+            .collect::<Option<Vec<_>>>()
+            .ok_or("Crop coordinates")?;
+        let &[x, y, cw, ch] = rect.as_slice() else {
+            return Err("Crop x y width height".into());
+        };
+        if cw == 0 || ch == 0 || x > w - cw || y > height - ch {
+            return Err("Crop outside window".into());
+        }
+        let mut data = Vec::new();
+        for row in y..y + ch {
+            let i = ((row * w + x) * 3) as usize;
+            data.extend_from_slice(&rgb[i..i + cw as usize * 3]);
+        }
+        (cw, ch, data)
+    };
     let mut bytes = vec![];
     let mut encoder = png::Encoder::new(&mut bytes, w as u32, height as u32);
     encoder.set_color(png::ColorType::Rgb);
@@ -164,7 +187,7 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
                 let start = std::time::Instant::now();
                 while start.elapsed().as_secs() < duration.min(300) {
                     confirm(h, pid)?;
-                    let image = shot(h, pid)?;
+                    let image = shot(h, pid, &q["crop"])?;
                     let mut out = std::io::stdout().lock();
                     writeln!(
                         out,
@@ -180,10 +203,22 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
                 }
                 return Ok(Value::Null);
             }
-            return shot(h, pid);
+            return shot(h, pid, &q["crop"]);
         }
         if action != "tree" && d["actions"] != true {
             return Err("Read only".into());
+        }
+        if action == "batch" {
+            return batch(h, pid, q);
+        }
+        if action == "close" && d["Desktop"].is_string() {
+            let mut title = [0u16; 512];
+            let n = GetWindowTextW(h, &mut title) as usize;
+            if n == 0 || n >= 511 || q["title"] != String::from_utf16_lossy(&title[..n]) {
+                return Err("Title changed".into());
+            }
+            PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0))?;
+            return Ok(json!({"requested":true}));
         }
         CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
@@ -250,7 +285,7 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
                         .is_ok());
             let before = state(&toggle);
             if action == "tree" {
-                rows.push(json!({"Control":id,"Name":name,"Type":class,"Enabled":enabled,"State":before,"Editable":edit&&child,"Invoke":push,"NativePush":native_push,"Toggle":button&&toggle.is_some()}));
+                rows.push(json!({"Control":id,"Name":name,"Type":class,"Offscreen":e.CurrentIsOffscreen()?.as_bool(),"Enabled":enabled,"State":before,"Editable":edit&&child,"Invoke":push,"NativePush":native_push,"Toggle":button&&toggle.is_some()}));
                 continue;
             }
             confirm(h, pid)?;
@@ -424,4 +459,96 @@ pub fn start(args: &[String]) -> Result<Value> {
         )
         .into())
     }
+}
+fn batch(h: HWND, pid: u32, q: &Value) -> Result<Value> {
+    let steps = q["steps"].as_array().ok_or("Steps")?;
+    if !(1..=12).contains(&steps.len()) {
+        return Err("Expected 1..12 steps".into());
+    }
+    for s in steps {
+        let valid = |k: &str| {
+            s[k].as_str()
+                .is_some_and(|x| !x.is_empty() && x.len() <= 512)
+        };
+        if !valid("name")
+            || !match s["action"].as_str() {
+                Some("wait") => true,
+                Some("invoke") => valid("control") && valid("expect"),
+                Some("toggle") => {
+                    valid("control") && matches!(s["expect"].as_str(), Some("On" | "Off"))
+                }
+                _ => false,
+            }
+        {
+            return Err("Bad step".into());
+        }
+    }
+    let focus = unsafe { GetForegroundWindow() };
+    let check = || -> Result<()> {
+        confirm(h, pid)?;
+        if focus != unsafe { GetForegroundWindow() } {
+            return Err("Focus changed".into());
+        }
+        Ok(())
+    };
+    let find = |name: &Value| -> Result<Option<Value>> {
+        check()?;
+        let r = operate(h, pid, &json!({"action":"tree","filter":name}))?;
+        let mut hits = r["controls"]
+            .as_array()
+            .ok_or("Tree")?
+            .iter()
+            .filter(|x| x["Name"] == *name && x["Offscreen"] == false);
+        let hit = hits.next().cloned();
+        if hits.next().is_some() || r["more"] != false {
+            return Err("Ambiguous result".into());
+        }
+        Ok(hit)
+    };
+    for s in steps {
+        let mut name = &s["name"];
+        if s["action"] != "wait" {
+            let item = find(name)?.ok_or("Control missing")?;
+            if item["Control"] != s["control"] || item["Enabled"] != true {
+                return Err("Control changed".into());
+            }
+            let toggle = s["action"] == "toggle";
+            if toggle {
+                if item["Toggle"] != true {
+                    return Err("Not a toggle".into());
+                }
+                if item["State"] == s["expect"] {
+                    continue;
+                }
+            } else if find(&s["expect"])?.is_some() {
+                return Err("Result already present".into());
+            }
+            check()?;
+            let r = operate(
+                h,
+                pid,
+                &json!({"action":s["action"],"control":s["control"],"name":name,"desktop":q["desktop"]}),
+            )?;
+            check()?;
+            if r["Dispatched"] != true || r["FocusChanged"] != false || r["WindowOpen"] != true {
+                return Err("Inspect before retry".into());
+            }
+            if toggle {
+                if r["ToggleVerified"] != true || r["After"] != s["expect"] {
+                    return Err("Toggle unconfirmed".into());
+                }
+                continue;
+            }
+            name = &s["expect"];
+        }
+        let start = std::time::Instant::now();
+        while find(name)?.is_none() {
+            if start.elapsed().as_secs() >= 10 {
+                return Err("Timeout. Inspect before retry".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300))
+        }
+    }
+    check()?;
+    Ok(json!({"verified":steps.len()}))
 }
