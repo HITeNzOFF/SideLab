@@ -1,7 +1,7 @@
 [package]
 name = "sidelab-guest"
 edition = "2024"
-version = "0.3.1"
+version = "0.3.0"
 [dependencies]
 x11rb = "0.13"
 fontdue = "0.9"
