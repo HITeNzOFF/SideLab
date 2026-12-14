@@ -1,7 +1,11 @@
 mod formats;
+mod jobs;
 mod mcp;
 mod scan;
+mod transfer;
 mod tray;
+mod view;
+mod vm;
 mod window;
 use serde_json::{Value, json};
 use std::{
@@ -56,8 +60,43 @@ fn main() -> Result<()> {
         .parent()
         .unwrap()
         .join("work/display.json");
-    let usage = "Use start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] | mcp CONFIG";
+    let vm_dir = || -> Result<PathBuf> {
+        let pointer = file.with_file_name("vm-root.txt");
+        if !pointer.try_exists()? {
+            return Ok(file.parent().unwrap().to_owned());
+        }
+        let dir = PathBuf::from(fs::read_to_string(pointer)?.trim());
+        scan::local(&dir)?;
+        if dir.file_name().is_none_or(|n| n != "work") {
+            return Err("Expected VM work directory".into());
+        }
+        Ok(dir)
+    };
+    let usage = "Use watch LABEL EXE [ARG...] | history | report | view dashboard | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] | mcp CONFIG";
     match args.first().map(String::as_str) {
+        Some("view" | "view-check") => {
+            view::run(file.clone(), &args[1..], args[0] == "view-check", vm_dir()?)?
+        }
+        Some("import") => transfer::send(&vm_dir()?, &args[1..])?,
+        Some("report-stream") => {
+            use base64::Engine;
+            use std::io::Write;
+            loop {
+                let bytes = fs::read(file.with_file_name("current.json")).unwrap_or_default();
+                writeln!(
+                    std::io::stdout().lock(),
+                    "{}",
+                    base64::engine::general_purpose::STANDARD.encode(bytes)
+                )?;
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+        }
+        Some("host") => println!("{}", window::host(&args[1..])?),
+        Some("watch") => std::process::exit(jobs::watch(file.parent().unwrap(), &args[1..])?),
+        Some("history") => println!("{}", json!(jobs::history(file.parent().unwrap())?)),
+        Some("report") => println!("{}", read(&file.with_file_name("current.json"))?),
+        Some("vm-guard") if args.len() == 2 => vm::guard(&vm_dir()?, args[1].parse()?)?,
+        Some("guest") if args.len() > 1 => vm::guest(&vm_dir()?, &args[1..])?,
         Some("check") if (2..=3).contains(&args.len()) => {
             let r = scan::check(
                 Path::new(&args[1]),

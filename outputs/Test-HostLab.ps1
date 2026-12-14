@@ -80,6 +80,13 @@ try {
     }
     if ($windows.Count -ne 1){throw 'No test window'}
     $argsLab=@{Window=$windows[0].Window;ProcessId=$child.Id}
+    if ($env:SIDELAB_TEST_EXE) {
+        $native=& $env:SIDELAB_TEST_EXE host $child.Id | ConvertFrom-Json
+        if ($argsLab.Window -notin $native.Window) {throw 'Native window lookup'}
+        $tree='{"action":"tree"}' | & $env:SIDELAB_TEST_EXE host $child.Id $argsLab.Window | ConvertFrom-Json
+        if ('Run test' -notin $tree.controls.Name) {throw 'Native tree'}
+        'PASS native host target'
+    }
     $beforeView=[LabHostWindows]::GetForegroundWindow()
     & "$PSScriptRoot/View-Lab.ps1" @argsLab -Check
     "Preview check kept foreground: $($beforeView -eq [LabHostWindows]::GetForegroundWindow())"

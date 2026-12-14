@@ -3,7 +3,7 @@ name: lab
 description: Run project builds, tests, diagnostics, log analysis, file checks, and selected window operations on Windows. Supports /lab requests and optional Debian tasks.
 ---
 
-SideLab. Use PowerShell 7.4 or later. Set $L=Join-Path $HOME "SideLab/outputs". For legacy installs use ~/Codex-Lab/outputs. Run scripts with & "$L/Name-Lab.ps1". Read only the relevant guide in this directory.
+SideLab. Use PowerShell 7.4 or later. Set $L=Join-Path $HOME "SideLab/outputs". For legacy installs use ~/Codex-Lab/outputs. Run scripts with & "$L/Name-Lab.ps1". Read only the relevant guide in this directory. When SideLab.exe is installed, prefer the native commands in RUST.md for local tasks, dashboards and configured Rust guests. Keep existing scripts for unsupported operations.
 
 - Windows commands: Watch-Lab -Local -Path <project> -Task <label> -Run { trusted commands }. Check the exit status of each step. Omit -Local only for a configured VM dashboard. Use -ProgressText only for safe output.
 - Logs: Log-Lab -Path <log> [-WaitProcessId <PID> -Seconds 300]. Counts are estimates. Use -Full where supported. Avoid repeating actions solely to collect output.

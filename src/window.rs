@@ -91,6 +91,35 @@ fn state(p: &Option<IUIAutomationTogglePattern>) -> Option<&'static str> {
         })
     }
 }
+pub fn host(args: &[String]) -> Result<Value> {
+    let pid = args.first().ok_or("Expected PID")?.parse::<u32>()?;
+    let mut list = Vec::<HWND>::new();
+    if args.len() == 1 {
+        let mut rows = vec![];
+        unsafe {
+            EnumWindows(Some(collect), LPARAM(&mut list as *mut _ as isize))?;
+            for h in list {
+                let mut actual = 0;
+                GetWindowThreadProcessId(h, Some(&mut actual));
+                if actual != pid || !IsWindowVisible(h).as_bool() {
+                    continue;
+                }
+                let mut title = [0u16; 512];
+                let len = GetWindowTextW(h, &mut title) as usize;
+                rows.push(json!({"ProcessId":pid,"Window":h.0 as usize,"Title":String::from_utf16_lossy(&title[..len])}));
+            }
+        }
+        return Ok(json!(rows));
+    }
+    let h = HWND(args[1].parse::<usize>()? as *mut _);
+    let mut q: Value = serde_json::from_reader(std::io::stdin().lock())?;
+    if !q.is_object() {
+        return Err("Expected window operation".into());
+    }
+    q["desktop"] = json!({"actions":true,"image":true});
+    q["seconds"] = Value::Null;
+    operate(h, pid, &q)
+}
 pub fn worker(q: &Value) -> Result<Value> {
     let d = &q["desktop"];
     let desktop = d["Desktop"].as_str().ok_or("Desktop")?;
@@ -99,7 +128,7 @@ pub fn worker(q: &Value) -> Result<Value> {
     }
     let pid = u32::try_from(d["ProcessId"].as_u64().ok_or("PID")?)?;
     let h = HWND(d["Window"].as_u64().ok_or("Window")? as *mut _);
-    let action = q["action"].as_str().ok_or("Action")?;
+
     unsafe {
         let desk = OpenDesktopW(
             &HSTRING::from(desktop),
@@ -121,6 +150,13 @@ pub fn worker(q: &Value) -> Result<Value> {
         if Some(start) != d["started"].as_u64() {
             return Err("Session expired".into());
         }
+    }
+    operate(h, pid, q)
+}
+fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
+    let action = q["action"].as_str().ok_or("Action")?;
+    let d = &q["desktop"];
+    unsafe {
         confirm(h, pid)?;
         if action == "shot" && d["image"] == true {
             if let Some(duration) = q["seconds"].as_u64() {

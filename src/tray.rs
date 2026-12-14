@@ -10,11 +10,12 @@ use windows_sys::Win32::{
     UI::{Shell::*, WindowsAndMessaging::*},
 };
 pub const MODES: [&str; 5] = ["Auto", "Second", "Window", "Compact", "Headless"];
-static FILE: OnceLock<PathBuf> = OnceLock::new();
-fn wide(s: &str) -> Vec<u16> {
+
+pub static FILE: OnceLock<PathBuf> = OnceLock::new();
+pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
-fn menu(hwnd: HWND) -> Result<()> {
+pub fn menu(hwnd: HWND, viewer: bool) -> Result<()> {
     let path = FILE.get().ok_or("Missing path")?;
     let cfg = settings(path)?;
     let names = ["Авто", "Второй экран", "Окно", "Компактный", "Без окна"];
@@ -45,11 +46,22 @@ fn menu(hwnd: HWND) -> Result<()> {
             add("idleMinutes", json!(n), &format!("Сон ВМ через {n} мин"));
         }
         AppendMenuW(popup, MF_SEPARATOR, 0, null());
+        if !viewer {
+            AppendMenuW(popup, MF_STRING, 101, wide("Задачи Windows").as_ptr());
+            AppendMenuW(popup, MF_STRING, 102, wide("Задачи Debian").as_ptr());
+            AppendMenuW(popup, MF_STRING, 103, wide("Экран Debian").as_ptr());
+            AppendMenuW(popup, MF_SEPARATOR, 0, null());
+        }
         AppendMenuW(
             popup,
             MF_STRING,
             100,
-            wide("Закрыть SideLab в трее").as_ptr(),
+            wide(if viewer {
+                "Закрыть просмотр"
+            } else {
+                "Закрыть SideLab в трее"
+            })
+            .as_ptr(),
         );
         let mut pt = POINT::default();
         GetCursorPos(&mut pt);
@@ -67,6 +79,13 @@ fn menu(hwnd: HWND) -> Result<()> {
         PostMessageW(hwnd, WM_NULL, 0, 0);
         if cmd == 100 {
             DestroyWindow(hwnd);
+        } else if !viewer && (101..=103).contains(&cmd) {
+            use std::os::windows::process::CommandExt;
+            let source = ["dashboard", "dashboard-guest", "guest"][(cmd - 101) as usize];
+            std::process::Command::new(std::env::current_exe()?)
+                .args(["view", source])
+                .creation_flags(0x08000000)
+                .spawn()?;
         } else if cmd > 0 {
             if let Some((key, val)) = choices.get(cmd as usize - 1) {
                 save(path, key, val.clone())?
@@ -79,7 +98,7 @@ unsafe extern "system" fn callback(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
     unsafe {
         match msg {
             WM_APP if matches!(l as u32, WM_LBUTTONUP | WM_RBUTTONUP) => {
-                if menu(hwnd).is_err() {
+                if menu(hwnd, false).is_err() {
                     MessageBoxW(
                         hwnd,
                         wide("Не удалось обновить настройки").as_ptr(),

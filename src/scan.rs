@@ -6,10 +6,12 @@ use std::{
     collections::BTreeMap,
     fs::{self, File},
     io::{self, BufRead, BufReader, Read},
-    os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 const MAX: u64 = 8 * 1024 * 1024;
+#[cfg(windows)]
+use std::os::windows::fs::MetadataExt;
+#[cfg(windows)]
 pub fn local(p: &Path) -> Result<()> {
     if !p.is_absolute()
         || p.parent().is_none()
@@ -25,7 +27,25 @@ pub fn local(p: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn open(p: &Path) -> Result<File> {
+#[cfg(unix)]
+pub fn local(p: &Path) -> Result<()> {
+    if !p.is_absolute() || p.parent().is_none() || p.canonicalize()? != p {
+        return Err("Invalid root".into());
+    }
+    Ok(())
+}
+#[cfg(unix)]
+pub fn open(p: &Path) -> Result<File> {
+    use std::os::unix::fs::MetadataExt;
+    local(p)?;
+    let f = File::open(p)?;
+    if !f.metadata()?.is_file() || f.metadata()?.nlink() != 1 {
+        return Err("Linked file".into());
+    }
+    Ok(f)
+}
+#[cfg(windows)]
+pub fn open(p: &Path) -> Result<File> {
     local(p)?;
     let f = File::open(p)?;
     if !f.metadata()?.is_file() {
@@ -101,6 +121,14 @@ fn files(root: &Path, profile: &str) -> Result<BTreeMap<String, PathBuf>> {
             let item = item?;
             let p = item.path();
             let m = p.symlink_metadata()?;
+            #[cfg(unix)]
+            if m.is_symlink()
+                || item.file_name().to_string_lossy().starts_with('.')
+                || !(m.is_file() || m.is_dir())
+            {
+                continue;
+            }
+            #[cfg(windows)]
             if m.file_attributes() & 1030 != 0 {
                 continue;
             }

@@ -13,6 +13,8 @@ try {
     $w=& $api list -Desktop $s.Desktop -ProcessId $app.Id | Where-Object Title -eq "Lab UI test $($app.Id)"
     if ($env:SIDELAB_TEST_EXE) {
         if ($w.Window -notin $s.windows.Window) {throw 'Native HWND mismatch'}
+        & $env:SIDELAB_TEST_EXE view-check $s.Desktop $app.Id $w.Window $s.started 8
+        if ($LASTEXITCODE) {throw 'Native viewer failed'}
         & "$PSScriptRoot/View-Lab.ps1" -Check -Desktop $s.Desktop -Window $w.Window -ProcessId $app.Id -Seconds 3 -FrameSeconds 1
         'PASS native preview'
     }

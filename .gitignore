@@ -9,3 +9,5 @@ vm.id
 vm.mac
 /target/
 /SideLab.exe
+/guest/target/
+vm-root.txt

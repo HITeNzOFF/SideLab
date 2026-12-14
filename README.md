@@ -1,6 +1,6 @@
 # SideLab
 
-**Rust preview** · [Build, test and run the Windows executable](RUST.md). The existing scripts remain available during migration.
+**Rust preview** · [Build and test the Windows and Debian executables](RUST.md). The native tray, viewer, task monitor, Hyper-V controller and MCP server are available alongside the compatibility scripts. The older release below predates these changes.
 
 **Ask your coding assistant what broke without pasting the whole build log.**
 
