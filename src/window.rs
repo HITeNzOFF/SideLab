@@ -1,0 +1,391 @@
+use crate::{Result, Value, json};
+use base64::Engine;
+use windows::{
+    Win32::{
+        Foundation::*,
+        Graphics::Gdi::*,
+        Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow},
+        System::{Com::*, StationsAndDesktops::*, Threading::*},
+        UI::{Accessibility::*, WindowsAndMessaging::*},
+    },
+    core::{BOOL, HSTRING},
+};
+
+// One short-lived worker per request. Never switch the user's input desktop.
+unsafe extern "system" fn collect(h: HWND, l: LPARAM) -> BOOL {
+    unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
+    BOOL(1)
+}
+fn confirm(h: HWND, pid: u32) -> Result<()> {
+    let mut list = Vec::<HWND>::new();
+    let mut actual = 0;
+    unsafe {
+        EnumWindows(Some(collect), LPARAM(&mut list as *mut _ as isize))?;
+        GetWindowThreadProcessId(h, Some(&mut actual));
+        if !list.contains(&h)
+            || actual != pid
+            || !IsWindowVisible(h).as_bool()
+            || IsIconic(h).as_bool()
+        {
+            return Err("Window changed".into());
+        }
+    }
+    Ok(())
+}
+fn shot(h: HWND, pid: u32) -> Result<Value> {
+    let mut rect = RECT::default();
+    let (w, height, rgb) = unsafe {
+        GetWindowRect(h, &mut rect)?;
+        let w = rect.right.checked_sub(rect.left).ok_or("Width")?;
+        let height = rect.bottom.checked_sub(rect.top).ok_or("Height")?;
+        if w <= 0 || height <= 0 || i64::from(w) * i64::from(height) > 36_000_000 {
+            return Err("Invalid size".into());
+        }
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut ptr = std::ptr::null_mut();
+        let bitmap = CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut ptr, None, 0)?;
+        let dc = CreateCompatibleDC(None);
+        let old = SelectObject(dc, bitmap.into());
+        if ptr.is_null() || old.is_invalid() || !PrintWindow(h, dc, PRINT_WINDOW_FLAGS(2)).as_bool()
+        {
+            return Err("Unsupported capture".into());
+        }
+        GdiFlush().ok()?;
+        let rgb = std::slice::from_raw_parts(ptr.cast::<u8>(), (w * height * 4) as usize)
+            .chunks_exact(4)
+            .flat_map(|p| [p[2], p[1], p[0]])
+            .collect::<Vec<_>>();
+        SelectObject(dc, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(dc);
+        (w, height, rgb)
+    };
+    confirm(h, pid)?;
+    let mut bytes = vec![];
+    let mut encoder = png::Encoder::new(&mut bytes, w as u32, height as u32);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.write_header()?.write_image_data(&rgb)?;
+    if bytes.len() > 5_000_000 {
+        return Err("Image too large".into());
+    }
+    Ok(
+        json!({"content":[{"type":"image","mimeType":"image/png","data":base64::engine::general_purpose::STANDARD.encode(bytes)}]}),
+    )
+}
+fn state(p: &Option<IUIAutomationTogglePattern>) -> Option<&'static str> {
+    unsafe {
+        Some(match p.as_ref()?.CurrentToggleState().ok()?.0 {
+            0 => "Off",
+            1 => "On",
+            _ => "Indeterminate",
+        })
+    }
+}
+pub fn worker(q: &Value) -> Result<Value> {
+    let d = &q["desktop"];
+    let desktop = d["Desktop"].as_str().ok_or("Desktop")?;
+    if !regex::Regex::new(r"^CodexLab_[0-9a-f]{32}$")?.is_match(desktop) {
+        return Err("Invalid desktop".into());
+    }
+    let pid = u32::try_from(d["ProcessId"].as_u64().ok_or("PID")?)?;
+    let h = HWND(d["Window"].as_u64().ok_or("Window")? as *mut _);
+    let action = q["action"].as_str().ok_or("Action")?;
+    unsafe {
+        let desk = OpenDesktopW(
+            &HSTRING::from(desktop),
+            DESKTOP_CONTROL_FLAGS(0),
+            false,
+            0xC3,
+        )?;
+        SetThreadDesktop(desk)?;
+        let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)?;
+        let mut created = FILETIME::default();
+        GetProcessTimes(
+            proc,
+            &mut created,
+            &mut FILETIME::default(),
+            &mut FILETIME::default(),
+            &mut FILETIME::default(),
+        )?;
+        let start = (created.dwHighDateTime as u64) << 32 | created.dwLowDateTime as u64;
+        if Some(start) != d["started"].as_u64() {
+            return Err("Session expired".into());
+        }
+        confirm(h, pid)?;
+        if action == "shot" && d["image"] == true {
+            if let Some(duration) = q["seconds"].as_u64() {
+                use std::io::Write;
+                let start = std::time::Instant::now();
+                while start.elapsed().as_secs() < duration.min(300) {
+                    confirm(h, pid)?;
+                    let image = shot(h, pid)?;
+                    let mut out = std::io::stdout().lock();
+                    writeln!(
+                        out,
+                        "{}",
+                        image["content"][0]["data"]
+                            .as_str()
+                            .ok_or("Missing frame")?
+                    )?;
+                    out.flush()?;
+                    std::thread::sleep(std::time::Duration::from_secs(
+                        q["delay"].as_u64().unwrap_or(1).clamp(1, 5),
+                    ));
+                }
+                return Ok(Value::Null);
+            }
+            return shot(h, pid);
+        }
+        if action != "tree" && d["actions"] != true {
+            return Err("Read only".into());
+        }
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+        let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+        let root = ui.ElementFromHandle(h)?;
+        let nodes = root.FindAll(TreeScope_Descendants, &ui.CreateTrueCondition()?)?;
+        let filter = q["filter"].as_str().unwrap_or("").to_lowercase();
+        let mut skip = q["offset"].as_u64().unwrap_or(0);
+        let mut rows = vec![];
+        for i in 0..nodes.Length()? {
+            let e = nodes.GetElement(i)?;
+            if e.CurrentProcessId()? as u32 != pid || e.CurrentIsPassword()?.as_bool() {
+                continue;
+            }
+            let name = e.CurrentName()?.to_string();
+            let handle = e.CurrentNativeWindowHandle()?;
+            let id = format!("{}:{}", handle.0 as usize, e.CurrentAutomationId()?);
+            if action == "tree" {
+                if !name.to_lowercase().contains(&filter) {
+                    continue;
+                }
+                if skip > 0 {
+                    skip -= 1;
+                    continue;
+                }
+                if rows.len() == 20 {
+                    return Ok(json!({"controls":rows,"more":true}));
+                }
+            } else if handle.is_invalid()
+                || q["control"] != id
+                || q["name"] != name
+                || name.is_empty()
+            {
+                continue;
+            }
+            let class = e.CurrentClassName()?.to_string();
+            let toggle = e
+                .GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                .ok();
+            let value = e
+                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                .ok();
+            let edit = e.CurrentControlType()? == UIA_EditControlTypeId
+                && value
+                    .as_ref()
+                    .is_some_and(|p| p.CurrentIsReadOnly().is_ok_and(|r| !r.as_bool()));
+            let enabled = e.CurrentIsEnabled()?.as_bool();
+            let child = !handle.is_invalid() && IsChild(h, handle).as_bool();
+            let button = child
+                && (matches!(
+                    class.as_str(),
+                    "Button" | "TButton" | "TBitBtn" | "TCheckBox" | "TRadioButton"
+                ) || class.starts_with("WindowsForms")
+                    && class.to_ascii_uppercase().contains(".BUTTON."));
+            let style = if button {
+                GetWindowLongW(handle, GWL_STYLE)
+            } else {
+                0
+            };
+            let native_push = style != 0 && (style & 15) <= 1 && toggle.is_none();
+            let push = native_push
+                || (button
+                    && toggle.is_none()
+                    && e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+                        .is_ok());
+            let before = state(&toggle);
+            if action == "tree" {
+                rows.push(json!({"Control":id,"Name":name,"Type":class,"Enabled":enabled,"State":before,"Editable":edit&&child,"Invoke":push,"NativePush":native_push,"Toggle":button&&toggle.is_some()}));
+                continue;
+            }
+            confirm(h, pid)?;
+            let mut actual = 0;
+            GetWindowThreadProcessId(handle, Some(&mut actual));
+            if !enabled
+                || !child
+                || actual != pid
+                || e.CurrentIsOffscreen()?.as_bool()
+                || e.CurrentIsPassword()?.as_bool()
+                || e.CurrentName()?.to_string() != name
+                || !ui
+                    .CompareElements(&e, &ui.ElementFromHandle(handle)?)?
+                    .as_bool()
+            {
+                return Err("Control changed".into());
+            }
+            let focus = GetForegroundWindow();
+            if action == "set" && edit {
+                let s = q["value"].as_str().ok_or("Missing value")?;
+                if s.is_empty() || s.len() > 1024 || s.chars().any(char::is_control) {
+                    return Err("Invalid value".into());
+                }
+                let field = value.unwrap();
+                field.SetValue(&windows::core::BSTR::from(s))?;
+                confirm(h, pid)?;
+                return Ok(
+                    json!({"Verified":field.CurrentValue()?.to_string()==s,"FocusChanged":focus!=GetForegroundWindow()}),
+                );
+            }
+            if !((action == "invoke" && push) || (action == "toggle" && button && before.is_some()))
+            {
+                return Err("Unsupported action".into());
+            }
+            if SendMessageTimeoutW(
+                handle,
+                0xf5,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT,
+                1500,
+                None,
+            )
+            .0 == 0
+            {
+                return Err("Unconfirmed".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            let after = state(&toggle);
+            return Ok(
+                json!({"Dispatched":true,"Action":action,"FocusChanged":focus!=GetForegroundWindow(),"WindowOpen":confirm(h,pid).is_ok(),"Before":before,"After":after,"ToggleVerified":before.is_some()&&after.is_some()&&before!=after}),
+            );
+        }
+        if action == "tree" {
+            return Ok(json!({"controls":rows,"more":false}));
+        }
+        Err("No matching control".into())
+    }
+}
+fn quoted(s: &str) -> String {
+    let mut out = String::from("\"");
+    let mut n = 0;
+    for ch in s.chars() {
+        if ch == '\\' {
+            n += 1;
+            continue;
+        }
+        if ch == '"' {
+            n = n * 2 + 1
+        }
+        out.push_str(&"\\".repeat(n));
+        n = 0;
+        out.push(ch);
+    }
+    out.push_str(&"\\".repeat(2 * n));
+    out.push('"');
+    out
+}
+pub fn start(args: &[String]) -> Result<Value> {
+    use windows::core::{PCWSTR, PWSTR};
+    let file = std::path::Path::new(&args[0]);
+    crate::scan::local(file)?;
+    if !file.is_file()
+        || !file
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
+    {
+        return Err("Expected local executable".into());
+    }
+    let name = format!("CodexLab_{:032x}", unsafe { CoCreateGuid()? }.to_u128());
+    let mut desktop = name.encode_utf16().chain([0]).collect::<Vec<_>>();
+    let mut cmd = args
+        .iter()
+        .map(|s| quoted(s))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .encode_utf16()
+        .chain([0])
+        .collect::<Vec<_>>();
+    if cmd.len() > 32767 {
+        return Err("Command too long".into());
+    }
+    unsafe {
+        let desk = CreateDesktopW(
+            PCWSTR(desktop.as_ptr()),
+            PCWSTR::null(),
+            None,
+            DESKTOP_CONTROL_FLAGS(0),
+            0xc3,
+            None,
+        )?;
+        let si = STARTUPINFOW {
+            cb: size_of::<STARTUPINFOW>() as u32,
+            lpDesktop: PWSTR(desktop.as_mut_ptr()),
+            ..Default::default()
+        };
+        let mut pi = PROCESS_INFORMATION::default();
+        CreateProcessW(
+            &HSTRING::from(&args[0]),
+            Some(PWSTR(cmd.as_mut_ptr())),
+            None,
+            None,
+            false,
+            CREATE_NO_WINDOW,
+            None,
+            &HSTRING::from(file.parent().unwrap().as_os_str()),
+            &si,
+            &mut pi,
+        )?;
+        CloseHandle(pi.hThread)?;
+        let mut created = FILETIME::default();
+        GetProcessTimes(
+            pi.hProcess,
+            &mut created,
+            &mut FILETIME::default(),
+            &mut FILETIME::default(),
+            &mut FILETIME::default(),
+        )?;
+        let start = (created.dwHighDateTime as u64) << 32 | created.dwLowDateTime as u64;
+        for _ in 0..200 {
+            if WaitForSingleObject(pi.hProcess, 50) != WAIT_TIMEOUT {
+                return Err("App exited or redirected".into());
+            }
+            let mut list = Vec::<HWND>::new();
+            let _ = EnumDesktopWindows(
+                Some(desk),
+                Some(collect),
+                LPARAM(&mut list as *mut _ as isize),
+            );
+            let mut windows = vec![];
+            for h in list {
+                let mut pid = 0;
+                GetWindowThreadProcessId(h, Some(&mut pid));
+                if pid == pi.dwProcessId && IsWindowVisible(h).as_bool() {
+                    let mut title = [0u16; 512];
+                    let len = GetWindowTextW(h, &mut title) as usize;
+                    windows.push(json!({"Window":h.0 as usize,"Title":String::from_utf16_lossy(&title[..len])}));
+                }
+            }
+            if !windows.is_empty() {
+                CloseHandle(pi.hProcess)?;
+                CloseDesktop(desk)?;
+                return Ok(
+                    json!({"Desktop":name,"ProcessId":pi.dwProcessId,"started":start,"windows":windows}),
+                );
+            }
+        }
+        Err(format!(
+            "No visible window confirmed for PID {}. Inspect before retrying.",
+            pi.dwProcessId
+        )
+        .into())
+    }
+}

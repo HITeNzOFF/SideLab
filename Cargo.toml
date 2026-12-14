@@ -1,0 +1,19 @@
+[package]
+name = "sidelab"
+version = "0.3.0-alpha.1"
+edition = "2024"
+
+[dependencies]
+png = "0.17"
+windows = { version = "0.62", features = ["Win32_UI_Accessibility","Win32_System_Com","Win32_System_StationsAndDesktops","Win32_System_Threading","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_Storage_Xps","Win32_Security"] }
+base64 = "0.22"
+serde_json = "1"
+regex = "1"
+sha2 = "0.10"
+roxmltree = "0.20"
+flate2 = "1"
+tempfile = "3"
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging","Win32_UI_Shell","Win32_Graphics_Gdi","Win32_System_LibraryLoader","Win32_Storage_FileSystem"] }
+
+[profile.release]
+strip = true

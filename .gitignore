@@ -7,3 +7,5 @@ labkey*
 lab_host
 vm.id
 vm.mac
+/target/
+/SideLab.exe

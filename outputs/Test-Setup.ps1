@@ -5,6 +5,10 @@ try {
     $config=Join-Path $root 'settings.json'
     $setup="$PSScriptRoot/../Connect-SideLab.ps1"
     $json=& $setup -Config $config -Project $root -Client JSON | ConvertFrom-Json
+    if (Test-Path "$PSScriptRoot/../SideLab.exe") {
+        $native=& $setup -Rust -Config $config -Client JSON | ConvertFrom-Json
+        if ($native.mcpServers.sidelab.args[0] -ne 'mcp' -or $native.mcpServers.sidelab.args[1] -ne $config) {throw 'Native registration failed'}
+    }
     $vscode=& $setup -Config $config -Client VSCode | ConvertFrom-Json
     if ($vscode.servers.sidelab.type -ne 'stdio' -or ($json.mcpServers.sidelab.args -join '|') -ne ($vscode.servers.sidelab.args -join '|')) {throw 'Configuration mismatch'}
     foreach ($client in 'Claude','Codex') {

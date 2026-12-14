@@ -159,7 +159,18 @@ $form.Add_KeyDown({
     if ($_.Control -and $_.KeyCode -eq 'Oemcomma') {$_.SuppressKeyPress=$true; Show-LabSettings}
 })
 if (!$Window -or $Desktop) {
-    if ($Desktop) {
+    $native=Join-Path (Split-Path (Split-Path $settingsScript)) 'SideLab.exe'
+    $nativePreview=$Desktop -and (Test-Path -LiteralPath $native -PathType Leaf)
+    if ($nativePreview) {
+        $started=(Get-Process -Id $ProcessId).StartTime.ToFileTimeUtc()
+        $psi=[Diagnostics.ProcessStartInfo]::new($native)
+        $psi.UseShellExecute=$false
+        $psi.CreateNoWindow=$true
+        $psi.RedirectStandardOutput=$true
+        foreach ($arg in 'stream',$Desktop,$ProcessId,$Window,$started,$Seconds,$FrameSeconds) {$psi.ArgumentList.Add([string]$arg)}
+        $stream=[Diagnostics.Process]::Start($psi)
+        $reader=$stream.StandardOutput
+    } elseif ($Desktop) {
         $id=[guid]::NewGuid().ToString('N')
         $pipe=[IO.Pipes.NamedPipeServerStream]::new("SideLab-$id",'In',1,'Byte','Asynchronous,CurrentUserOnly')
         $connect=$pipe.WaitForConnectionAsync()
@@ -209,7 +220,7 @@ if (!$Window -or $Desktop) {
         } catch { $form.Close() }
     })
     try {
-        if ($Desktop -and !$connect.Wait(10000)) {throw 'Desktop connection timeout'}
+        if ($Desktop -and !$nativePreview -and !$connect.Wait(10000)) {throw 'Desktop connection timeout'}
         $script:pending=$reader.ReadLineAsync()
         if (!$script:pending.Wait(8000)) {throw 'Lab display timeout'}
         Read-LabFrame
@@ -222,7 +233,7 @@ if (!$Window -or $Desktop) {
     } finally {
         $timer.Dispose()
         $reader.Dispose()
-        if ($Desktop) {
+        if ($Desktop -and !$nativePreview) {
             $pipe.Dispose()
             $null=Wait-Job $job -Timeout ($FrameSeconds+2)
             Remove-Job $job -Force

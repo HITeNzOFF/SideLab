@@ -1,5 +1,7 @@
 # SideLab
 
+**Rust preview** · [Build, test and run the Windows executable](RUST.md). The existing scripts remain available during migration.
+
 **Ask your coding assistant what broke without pasting the whole build log.**
 
 SideLab checks selected projects and summarizes logs on your Windows PC. Connect a local MCP client or use PowerShell directly. The optional dashboard follows long tasks. Local checks work with one screen and no VM.

@@ -1,12 +1,12 @@
 #requires -Version 7.4
 param([ValidateSet('Claude','Codex','VSCode','JSON')][string]$Client='JSON',
-      [string]$Config="$HOME/.sidelab/config.json",
+      [switch]$Rust,[string]$Config="$HOME/.sidelab/config.json",
       [string]$Project,[string]$Log,
       [object]$Session,[long]$Window,[switch]$AllowActions,[switch]$AllowImage,
       [ValidateSet('Files','Auto','Skyrim','RimWorld')][string]$Profile='Files',
       [ValidateRange(1,20)][int]$Limit=4,[switch]$Details)
 $ErrorActionPreference='Stop'
-$uv=(Get-Command uv.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+$exe=if ($Rust) {(Get-Item -LiteralPath "$PSScriptRoot/SideLab.exe").FullName} else {(Get-Command uv.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source}
 $Config=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Config)
 if (($Session -or $Window -or $AllowActions -or $AllowImage) -and (!$Session -or $Window -le 0)) {throw 'Provide a session and window together'}
 if (!(Test-Path -LiteralPath $Config)) {
@@ -34,8 +34,9 @@ if (!(Test-Path -LiteralPath $Config)) {
     throw "Settings already exist. Edit $Config or choose another -Config."
 }
 $argv=@('run','--quiet','--no-project','--python','3.12','--script',"$PSScriptRoot/bridge/sidelab.py",$Config,"$PSHOME/pwsh.exe")
-$server=@{command=$uv;args=$argv}
-$quoted=(@($uv)+$argv | ForEach-Object {"'"+$_.Replace("'","''")+"'"}) -join ' '
+if ($Rust) {$argv=@('mcp',$Config)}
+$server=@{command=$exe;args=$argv}
+$quoted=(@($exe)+$argv | ForEach-Object {"'"+$_.Replace("'","''")+"'"}) -join ' '
 switch ($Client) {
     Claude { "claude mcp add --transport stdio --scope local sidelab -- $quoted" }
     Codex { "codex mcp add sidelab -- $quoted" }
