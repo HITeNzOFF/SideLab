@@ -1,3 +1,4 @@
+mod appearance;
 mod check_path;
 mod dashboard;
 mod formats;
@@ -34,10 +35,12 @@ fn read(path: &Path) -> Result<Value> {
     )?)
 }
 fn settings(path: &Path) -> Result<Value> {
-    let mut d = json!({"mode":"Auto","idleMinutes":5,"frameSeconds":1,"cpuPercent":0,"memoryMiB":0,"closeMinutes":5});
+    let mut d = json!({"mode":"Auto","theme":"Studio","logo":"Titanium","idleMinutes":5,"frameSeconds":1,"cpuPercent":0,"memoryMiB":0,"closeMinutes":5});
     if path.try_exists()? {
         for (k, v) in read(path)?.as_object().ok_or("Bad settings")? {
             let valid = match k.as_str() {
+                "theme" => appearance::THEMES.contains(&v.as_str().unwrap_or_default()),
+                "logo" => appearance::LOGOS.contains(&v.as_str().unwrap_or_default()),
                 "mode" => tray::MODES.contains(&v.as_str().unwrap_or_default()),
                 "idleMinutes" => (1..=120).contains(&v.as_u64().unwrap_or(0)),
                 "cpuPercent" | "memoryMiB" => v.is_u64(),
@@ -108,7 +111,7 @@ fn main() -> Result<()> {
         }
         Ok(dir)
     };
-    let usage = "Use welcome | plan TARGET [ARGS] | auto [--live] TARGET [ARGS] | queue DIR [DIR...] | demo [SECONDS] | limits [CPU_PERCENT MEMORY_MIB] | watch LABEL EXE [ARG...] | history [--brief] | report [--brief] | live CONFIG [SECONDS] | view dashboard [--auto-close] | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|claude-code|cursor|vscode] | mcp CONFIG";
+    let usage = "Use welcome | plan TARGET [ARGS] | auto [--live] TARGET [ARGS] | queue DIR [DIR...] | demo [SECONDS] | limits [CPU_PERCENT MEMORY_MIB] | watch LABEL EXE [ARG...] | history [--brief] | report [--brief] | live CONFIG [SECONDS] | view dashboard [--auto-close] | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | appearance [THEME LOGO] | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|claude-code|cursor|vscode|gemini] | mcp CONFIG";
     match args.first().map(String::as_str) {
         Some("live" | "live-check") if (2..=3).contains(&args.len()) => {
             let view_args = view::shared(
@@ -282,6 +285,15 @@ fn main() -> Result<()> {
         ),
         Some("init" | "compare" | "connect" | "share") => setup::run(&args)?,
         Some("mcp") if args.len() == 2 => mcp::serve(read(Path::new(&args[1]))?)?,
+        Some("appearance") if matches!(args.len(), 1 | 3) => {
+            let mut cfg = settings(&file)?;
+            if args.len() == 3 {
+                cfg["theme"] = json!(args[1]);
+                cfg["logo"] = json!(args[2]);
+                persist(&file, &cfg)?;
+            }
+            println!("{}", json!({"theme":cfg["theme"],"logo":cfg["logo"]}));
+        }
         Some("limits") if matches!(args.len(), 1 | 3) => {
             let mut cfg = settings(&file)?;
             if args.len() == 3 {
@@ -312,6 +324,22 @@ fn main() -> Result<()> {
 fn settings_round_trip() {
     let tmp = tempfile::tempdir().unwrap();
     let p = tmp.path().join("display.json");
+    fs::write(&p, r#"{"mode":"Compact","idleMinutes":17}"#).unwrap();
+    let mut cfg = settings(&p).unwrap();
+    assert_eq!(cfg["theme"], "Studio");
+    assert_eq!(cfg["logo"], "Titanium");
+    for theme in appearance::THEMES {
+        for logo in appearance::LOGOS {
+            cfg["theme"] = json!(theme);
+            cfg["logo"] = json!(logo);
+            persist(&p, &cfg).unwrap();
+            assert_eq!(settings(&p).unwrap(), cfg);
+        }
+    }
+    for key in ["theme", "logo"] {
+        assert!(save(&p, key, json!("unknown")).is_err());
+        assert_eq!(settings(&p).unwrap(), cfg);
+    }
     for mode in tray::MODES {
         save(&p, "mode", json!(mode)).unwrap();
         assert_eq!(settings(&p).unwrap()["mode"], mode);

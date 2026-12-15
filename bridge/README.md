@@ -6,6 +6,7 @@ Open SideLab, select a client and choose up to 16 project folders. SideLab assig
 | --- | --- |
 | Codex | `%CODEX_HOME%\config.toml` or `%USERPROFILE%\.codex\config.toml` |
 | Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` |
+| [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/) | `%USERPROFILE%\.gemini\settings.json` |
 | Cursor | `%USERPROFILE%\.cursor\mcp.json` |
 | VS Code | `%APPDATA%\Code\User\mcp.json` for the default profile |
 
@@ -41,8 +42,9 @@ To share a private desktop window, save the JSON from start to session.json and 
 
 - Request `window_controls` with `{"brief":true,"limit":8,"bytes":4096}`. The byte limit applies to control rows before compaction and excludes protocol overhead. Page with offset when more is true. Omitted Enabled means true. Other omitted boolean flags mean false.
 - Repeat the same query with `since` set to the last `rev`. An unchanged response preserves the previous page. For a patch, resize the array to length, replace the zero-based rows listed in replace and keep the new rev and more values. A full controls array replaces the page. Only the last compact page is cached per server process.
-- Use `window_wait` with an exact name and optional seconds below the server timeout (default 90 seconds). A timeout returns found=false unless the worker itself times out.
-- With actions enabled, `window_batch` accepts up to 12 steps. Use wait, invoke, toggle or set. Set takes name, control and value. See the [batch example](../outputs/lab/windows.md). The worker validates the steps before acting. Inspect the window before retrying a failed batch because earlier steps can already have completed.
+- Use `window_wait` with an exact accessible name, e.g. `{"name":"Build","expect":"enabled","seconds":15}`. Choose `visible` (default), `gone`, `enabled`, `disabled`, `On` or `Off`. The same conditions apply to batch waits. `found` indicates whether the condition was met, including disappearance. Keep the wait below the server timeout.
+- For a visible single-selection list reporting `Select:true`, send `window_action` with `{"action":"select","control":"123:1","name":"Format","value":"PNG"}`. Use the actual list ID and name from a fresh controls page and the exact visible item label. Requires actions on a shared private window. SideLab checks the selection and skips an already selected item.
+- With actions enabled, `window_batch` accepts up to 12 steps. Use wait, invoke, toggle, set or select. Set and select take name, control and value. See the [batch example](../outputs/lab/windows.md). The worker validates the steps before acting. Inspect the window before retrying a failed batch because earlier steps can already have completed.
 - With images enabled, request `window_image` with `{"crop":[0,0,320,180]}` for a window-relative region.
 
 Use absolute local paths. Log targets accept .log, .out and .txt. SideLab validates target definitions before connecting. The timeout (5–600 seconds, default 90) applies to project, log and window workers. After a timeout, check the current state before retrying.

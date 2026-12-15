@@ -182,6 +182,23 @@ pub fn worker(q: &Value) -> Result<Value> {
     }
     operate(h, pid, q)
 }
+fn expectation(q: &Value) -> Result<&str> {
+    match q.get("expect") {
+        None => Ok("visible"),
+        Some(v) => match v.as_str() {
+            Some(t @ ("visible" | "gone" | "enabled" | "disabled" | "On" | "Off")) => Ok(t),
+            _ => Err("Unknown wait condition".into()),
+        },
+    }
+}
+fn satisfied(row: Option<&Value>, expect: &str) -> bool {
+    match expect {
+        "gone" => row.is_none(),
+        "visible" => row.is_some(),
+        "enabled" | "disabled" => row.is_some_and(|r| r["Enabled"] == (expect == "enabled")),
+        _ => row.is_some_and(|r| r["State"] == expect),
+    }
+}
 fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
     let action = q["action"].as_str().ok_or("Action")?;
     let d = &q["desktop"];
@@ -216,6 +233,7 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
             if name.is_empty() || name.len() > 512 {
                 return Err("Name".into());
             }
+            let expect = expectation(q)?;
             let seconds = q["seconds"].as_u64().unwrap_or(10);
             if !(1..=600).contains(&seconds) {
                 return Err("Timeout".into());
@@ -223,10 +241,12 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
             let start = std::time::Instant::now();
             loop {
                 let r = operate(h, pid, &json!({"action":"tree","exact":name}))?;
-                match r["controls"].as_array().ok_or("Controls")?.len() {
-                    1 => return Ok(json!({"found":true})),
-                    0 => (),
-                    _ => return Err("Ambiguous".into()),
+                let rows = r["controls"].as_array().ok_or("Controls")?;
+                if rows.len() > 1 || r["more"] != false {
+                    return Err("Ambiguous".into());
+                }
+                if satisfied(rows.first(), expect) {
+                    return Ok(json!({"found":true}));
                 }
                 if start.elapsed().as_secs() >= seconds {
                     return Ok(json!({"found":false}));
@@ -320,9 +340,26 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
                     && toggle.is_none()
                     && e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
                         .is_ok());
+            let selectable = d["Desktop"].is_string()
+                && child
+                && e.CurrentControlType()? == UIA_ListControlTypeId
+                && !name.is_empty()
+                && e.GetCurrentPatternAs::<IUIAutomationSelectionPattern>(UIA_SelectionPatternId)
+                    .is_ok_and(|p| p.CurrentCanSelectMultiple().is_ok_and(|v| !v.as_bool()));
             let before = state(&toggle);
             if action == "tree" {
-                let row = json!({"Control":id,"Name":name,"Type":class,"Offscreen":e.CurrentIsOffscreen()?.as_bool(),"Enabled":enabled,"State":before,"Editable":edit&&child,"Invoke":push,"NativePush":native_push,"Toggle":button&&toggle.is_some()});
+                let mut row = json!({"Control":id,"Name":name,"Type":class,"Offscreen":e.CurrentIsOffscreen()?.as_bool(),"Enabled":enabled,"State":before,"Editable":edit&&child,"Invoke":push,"NativePush":native_push,"Toggle":button&&toggle.is_some()});
+                if selectable {
+                    row["Select"] = json!(true);
+                }
+                if e.CurrentControlType()? == UIA_ListItemControlTypeId
+                    && let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                        UIA_SelectionItemPatternId,
+                    )
+                    && p.CurrentIsSelected().is_ok_and(|v| v.as_bool())
+                {
+                    row["Selected"] = json!(true)
+                }
                 if remaining != u64::MAX {
                     let size = row.to_string().len() as u64 + 1;
                     if size > remaining {
@@ -352,6 +389,59 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
                 return Err("Control changed".into());
             }
             let focus = GetForegroundWindow();
+            if action == "select" && selectable {
+                let target = q["value"].as_str().ok_or("Item name")?;
+                if target.is_empty() || target.len() > 512 || target.chars().any(char::is_control) {
+                    return Err("Invalid item".into());
+                }
+                let list =
+                    e.GetCurrentPatternAs::<IUIAutomationSelectionPattern>(UIA_SelectionPatternId)?;
+                if list.CurrentCanSelectMultiple()?.as_bool() {
+                    return Err("Expected single selection".into());
+                }
+                let items = e.FindAll(TreeScope_Children, &ui.CreateTrueCondition()?)?;
+                let mut hit = None;
+                for i in 0..items.Length()? {
+                    let item = items.GetElement(i)?;
+                    if item.CurrentProcessId()? as u32 == pid
+                        && !item.CurrentIsPassword()?.as_bool()
+                        && item.CurrentControlType()? == UIA_ListItemControlTypeId
+                        && item.CurrentName()? == target
+                    {
+                        if hit.is_some() {
+                            return Err("Ambiguous item".into());
+                        }
+                        hit = Some(item);
+                    }
+                }
+                let item = hit.ok_or("Missing item")?;
+                let choice = item.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                    UIA_SelectionItemPatternId,
+                )?;
+                confirm(h, pid)?;
+                if item.CurrentIsOffscreen()?.as_bool()
+                    || !item.CurrentIsEnabled()?.as_bool()
+                    || item.CurrentName()? != target
+                    || !ui
+                        .CompareElements(&choice.CurrentSelectionContainer()?, &e)?
+                        .as_bool()
+                    || focus != GetForegroundWindow()
+                {
+                    return Err("Item changed".into());
+                }
+                if !choice.CurrentIsSelected()?.as_bool() {
+                    choice.Select()?
+                }
+                confirm(h, pid)?;
+                let verified = choice.CurrentIsSelected()?.as_bool()
+                    && item.CurrentName()? == target
+                    && ui
+                        .CompareElements(&choice.CurrentSelectionContainer()?, &e)?
+                        .as_bool();
+                return Ok(
+                    json!({"Verified":verified,"FocusChanged":focus!=GetForegroundWindow()}),
+                );
+            }
             if action == "set" && edit {
                 let s = q["value"].as_str().ok_or("Missing value")?;
                 if s.is_empty() || s.len() > 1024 || s.chars().any(char::is_control) {
@@ -522,9 +612,10 @@ fn batch(h: HWND, pid: u32, q: &Value) -> Result<Value> {
         };
         if !valid("name")
             || !match s["action"].as_str() {
-                Some("wait") => true,
-                Some("set") => {
-                    valid("control")
+                Some("wait") => expectation(s).is_ok(),
+                Some("set" | "select") => {
+                    (s["action"] != "select" || q["desktop"]["Desktop"].is_string())
+                        && valid("control")
                         && valid("value")
                         && !s["value"].as_str().unwrap().chars().any(char::is_control)
                 }
@@ -546,14 +637,12 @@ fn batch(h: HWND, pid: u32, q: &Value) -> Result<Value> {
         }
         Ok(())
     };
-    let find = |name: &Value| -> Result<Option<Value>> {
+    let find = |name: &Value, id: Option<&Value>| -> Result<Option<Value>> {
         check()?;
         let r = operate(h, pid, &json!({"action":"tree","exact":name}))?;
-        let mut hits = r["controls"]
-            .as_array()
-            .ok_or("Tree")?
-            .iter()
-            .filter(|x| x["Name"] == *name && x["Offscreen"] == false);
+        let mut hits = r["controls"].as_array().ok_or("Tree")?.iter().filter(|x| {
+            x["Name"] == *name && x["Offscreen"] == false && id.is_none_or(|v| x["Control"] == *v)
+        });
         let hit = hits.next().cloned();
         if hits.next().is_some() || r["more"] != false {
             return Err("Ambiguous result".into());
@@ -563,20 +652,20 @@ fn batch(h: HWND, pid: u32, q: &Value) -> Result<Value> {
     for s in steps {
         let mut name = &s["name"];
         if s["action"] != "wait" {
-            let item = find(name)?.ok_or("Control missing")?;
+            let item = find(name, Some(&s["control"]))?.ok_or("Control missing")?;
             if item["Control"] != s["control"] || item["Enabled"] != true {
                 return Err("Control changed".into());
             }
-            if s["action"] == "set" {
+            if matches!(s["action"].as_str(), Some("set" | "select")) {
                 check()?;
                 let r = operate(
                     h,
                     pid,
-                    &json!({"action":"set","name":name,"control":s["control"],"value":s["value"],"desktop":q["desktop"]}),
+                    &json!({"action":s["action"],"name":name,"control":s["control"],"value":s["value"],"desktop":q["desktop"]}),
                 )?;
                 check()?;
                 if r["Verified"] != true || r["FocusChanged"] != false {
-                    return Err("Set unconfirmed".into());
+                    return Err("Change unconfirmed".into());
                 }
                 continue;
             }
@@ -588,7 +677,7 @@ fn batch(h: HWND, pid: u32, q: &Value) -> Result<Value> {
                 if item["State"] == s["expect"] {
                     continue;
                 }
-            } else if find(&s["expect"])?.is_some() {
+            } else if find(&s["expect"], None)?.is_some() {
                 return Err("Result already present".into());
             }
             check()?;
@@ -610,7 +699,12 @@ fn batch(h: HWND, pid: u32, q: &Value) -> Result<Value> {
             name = &s["expect"];
         }
         let start = std::time::Instant::now();
-        while find(name)?.is_none() {
+        let expect = if s["action"] == "wait" {
+            expectation(s)?
+        } else {
+            "visible"
+        };
+        while !satisfied(find(name, None)?.as_ref(), expect) {
             if start.elapsed().as_secs() >= 10 {
                 return Err("Timeout. Inspect before retry".into());
             }

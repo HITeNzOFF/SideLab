@@ -46,21 +46,21 @@ fn tools(c: &Value) -> Vec<Value> {
         );
         add(
             "window_wait",
-            "Wait for one visible exact name",
-            json!({"name":{"type":"string"},"seconds":{"type":"integer","minimum":1,"maximum":c["timeout"].as_u64().unwrap_or(90)-1}}),
+            "Wait for exact name and state. found=true means condition met.",
+            json!({"name":{"type":"string"},"expect":{"enum":["visible","gone","enabled","disabled","On","Off"]},"seconds":{"type":"integer","minimum":1,"maximum":c["timeout"].as_u64().unwrap_or(90)-1}}),
             json!(["name"]),
         );
         if d["actions"] == true {
             add(
                 "window_batch",
-                "Run verified steps. Invoke expects a new label, toggle expects On or Off. Inspect before retry.",
-                json!({"steps":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"object","properties":{"action":{"enum":["wait","invoke","toggle","set"]},"name":{"type":"string"},"control":{"type":"string"},"expect":{"type":"string"},"value":{"type":"string"}},"required":["action","name"]}}}),
+                "Invoke expects a new label, toggle On/Off, wait a window_wait condition. Select by item name in value. Inspect before retry.",
+                json!({"steps":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"object","properties":{"action":{"enum":["wait","invoke","toggle","set","select"]},"name":{"type":"string"},"control":{"type":"string"},"expect":{"type":"string"},"value":{"type":"string"}},"required":["action","name"]}}}),
                 json!(["steps"]),
             );
             add(
                 "window_action",
-                "Use exact control ID and name. Verify results.",
-                json!({"action":{"type":"string","enum":["set","invoke","toggle"]},"name":{"type":"string"},"control":{"type":"string"},"value":{"type":"string"}}),
+                "Use exact control ID and name. For select, value is a visible list item. Check Verified.",
+                json!({"action":{"type":"string","enum":["set","select","invoke","toggle"]},"name":{"type":"string"},"control":{"type":"string"},"value":{"type":"string"}}),
                 json!(["action", "name", "control"]),
             );
         }
@@ -116,6 +116,9 @@ fn window(d: &Value, tool: &str, a: &Value, timeout: u64, previous: &mut Value) 
             if seconds == 0 || seconds >= timeout {
                 return Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into());
             }
+            if let Some(v) = a.get("expect") {
+                q["expect"] = v.clone()
+            }
             q["action"] = json!("wait");
             q["name"] = a["name"].clone();
             q["seconds"] = json!(seconds)
@@ -131,13 +134,13 @@ fn window(d: &Value, tool: &str, a: &Value, timeout: u64, previous: &mut Value) 
                 string("control"),
                 string("value"),
             );
-            if !matches!(action.as_str(), "set" | "invoke" | "toggle")
+            if !matches!(action.as_str(), "set" | "select" | "invoke" | "toggle")
                 || name.is_empty()
                 || control.is_empty()
                 || control.len() > 128
                 || name.len() > 512
                 || value.len() > 1024
-                || (action == "set") == value.is_empty()
+                || matches!(action.as_str(), "set" | "select") == value.is_empty()
             {
                 return Err("Invalid control".into());
             }
@@ -206,7 +209,7 @@ fn delta(mut r: Value, a: &Value, prev: &mut Value) -> Result<Value> {
             .retain(|k, v| match k.as_str() {
                 "Control" | "Name" | "State" => !v.is_null(),
                 "Enabled" => v == false,
-                "Editable" | "Invoke" | "Toggle" | "Offscreen" => v == true,
+                "Selected" | "Select" | "Editable" | "Invoke" | "Toggle" | "Offscreen" => v == true,
                 _ => false,
             });
     }

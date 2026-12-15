@@ -11,10 +11,10 @@ InstallDirRegKey HKCU "${APPKEY}" "InstallLocation"
 Icon "assets\sidelab.ico"
 UninstallIcon "assets\sidelab.ico"
 SetCompressor /SOLID lzma
-VIProductVersion "0.7.0.0"
+VIProductVersion "0.8.0.0"
 VIAddVersionKey "ProductName" "SideLab"
 VIAddVersionKey "FileDescription" "SideLab for Windows"
-VIAddVersionKey "FileVersion" "0.7.0-dev"
+VIAddVersionKey "FileVersion" "0.8.0"
 VIAddVersionKey "LegalCopyright" "SideLab contributors"
 !define MUI_ICON "assets\sidelab.ico"
 !define MUI_UNICON "assets\sidelab.ico"
@@ -113,7 +113,7 @@ FunctionEnd
   ready:
 !macroend
 
-Section "SideLab 0.7.0-dev" core
+Section "SideLab 0.8.0" core
   SectionIn RO
   !insertmacro CheckFiles
   SetOutPath "$INSTDIR"
@@ -123,8 +123,11 @@ Section "SideLab 0.7.0-dev" core
   File RUST.md
   SetOutPath "$INSTDIR\assets"
   File "assets\sidelab.svg"
+  File "assets\fonts\Onest-OFL.txt"
+  File "assets\fonts\JetBrainsMono-OFL.txt"
   File "assets\welcome.png"
-  File "assets\demo.gif"
+  File "assets\studio.png"
+  File "assets\settings.png"
   SetOutPath "$INSTDIR\outputs\lab"
   File "outputs\lab\*.md"
   SetOutPath "$INSTDIR\outputs\lab\agents"
@@ -159,7 +162,7 @@ Section "SideLab 0.7.0-dev" core
     ${EndIf}
   ${EndIf}
   WriteRegStr HKCU "${APPKEY}" "DisplayName" "SideLab"
-  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.7.0-dev"
+  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.8.0"
   WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${APPKEY}" "DisplayIcon" "$INSTDIR\SideLabUI.exe"
   WriteRegStr HKCU "${APPKEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
@@ -181,8 +184,12 @@ Section "Uninstall"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\RUST.md"
   Delete "$INSTDIR\assets\sidelab.svg"
+  Delete "$INSTDIR\assets\Onest-OFL.txt"
+  Delete "$INSTDIR\assets\JetBrainsMono-OFL.txt"
   Delete "$INSTDIR\assets\welcome.png"
   Delete "$INSTDIR\assets\demo.gif"
+  Delete "$INSTDIR\assets\studio.png"
+  Delete "$INSTDIR\assets\settings.png"
   RMDir "$INSTDIR\assets"
   Delete "$INSTDIR\outputs\lab\SKILL.md"
   Delete "$INSTDIR\outputs\lab\windows.md"

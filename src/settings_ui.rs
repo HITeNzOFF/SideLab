@@ -41,14 +41,21 @@ fn label(v: &Value, id: i32) -> String {
                 format!("Close task monitor after {} min idle", v["closeMinutes"])
             }
         }
+        16 => format!("Theme     ·     {}    ▾", v["theme"].as_str().unwrap()),
+        17 => format!("Logo color     ·     {}    ▾", v["logo"].as_str().unwrap()),
         1 => "Save".into(),
         _ => "Cancel".into(),
     }
 }
 fn change(v: &mut Value, id: i32, delta: i64) {
-    if id == 10 {
-        let i = MODES.iter().position(|&s| v["mode"] == s).unwrap();
-        v["mode"] = json!(MODES[(i as i64 + delta).rem_euclid(5) as usize]);
+    if matches!(id, 10 | 16 | 17) {
+        let (key, list): (&str, &[&str]) = match id {
+            16 => ("theme", &appearance::THEMES),
+            17 => ("logo", &appearance::LOGOS),
+            _ => ("mode", &MODES),
+        };
+        let i = list.iter().position(|&s| v[key] == s).unwrap();
+        v[key] = json!(list[(i as i64 + delta).rem_euclid(list.len() as i64) as usize]);
     } else if id >= 13 {
         let (key, values): (&str, &[u64]) = match id {
             13 => ("cpuPercent", &[0, 10, 25, 50, 75]),
@@ -85,12 +92,25 @@ unsafe extern "system" fn callback(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                 let brush = CreateSolidBrush(if item.itemState & ODS_SELECTED != 0 {
                     0x55403a
                 } else if item.CtlID == 1 {
-                    0x493e27
+                    0x494138
                 } else {
                     0x272421
                 });
                 FillRect(dc, &item.rcItem, brush);
                 DeleteObject(brush);
+                if item.CtlID == 17 {
+                    DrawIconEx(
+                        dc,
+                        14,
+                        9,
+                        appearance::icon(28),
+                        28,
+                        28,
+                        0,
+                        null_mut(),
+                        DI_NORMAL,
+                    );
+                }
                 let mut text = [0u16; 160];
                 let n = GetWindowTextW(item.hwndItem, text.as_mut_ptr(), 160);
                 let old = SelectObject(dc, SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as _);
@@ -117,7 +137,11 @@ unsafe extern "system" fn callback(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
             }
             WM_COMMAND => {
                 let id = (w & 65535) as i32;
-                let v = &mut *(GetWindowLongPtrW(h, GWLP_USERDATA) as *mut Value);
+                let ptr = GetWindowLongPtrW(h, GWLP_USERDATA) as *mut Value;
+                if ptr.is_null() {
+                    return 0;
+                }
+                let v = &mut *ptr;
                 match id {
                     1 => {
                         if persist(tray::FILE.get().unwrap(), v).is_err() {
@@ -134,8 +158,53 @@ unsafe extern "system" fn callback(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                     2 => {
                         DestroyWindow(h);
                     }
-                    10..=15 => {
-                        change(v, id, if w >> 16 == 1 { -1 } else { 1 });
+                    10..=17 => {
+                        if matches!(id, 16 | 17) && l != 0 && w >> 16 == 0 {
+                            let (key, list): (&str, &[&str]) = if id == 16 {
+                                ("theme", &appearance::THEMES)
+                            } else {
+                                ("logo", &appearance::LOGOS)
+                            };
+                            let menu = CreatePopupMenu();
+                            if menu.is_null() {
+                                return 0;
+                            }
+                            for (i, name) in list.iter().enumerate() {
+                                AppendMenuW(
+                                    menu,
+                                    if v[key] == *name {
+                                        MF_CHECKED
+                                    } else {
+                                        MF_STRING
+                                    },
+                                    i + 1,
+                                    wide(name).as_ptr(),
+                                );
+                            }
+                            let mut rect = RECT::default();
+                            GetWindowRect(GetDlgItem(h, id), &mut rect);
+                            SetWindowLongPtrW(h, GWLP_USERDATA, 0);
+                            let choice = TrackPopupMenu(
+                                menu,
+                                TPM_RETURNCMD | TPM_NONOTIFY,
+                                rect.left,
+                                rect.bottom,
+                                0,
+                                h,
+                                null(),
+                            );
+                            DestroyMenu(menu);
+                            SetWindowLongPtrW(h, GWLP_USERDATA, v as *mut Value as _);
+                            if choice <= 0 {
+                                return 0;
+                            }
+                            v[key] = json!(list[choice as usize - 1]);
+                        } else {
+                            change(v, id, if w >> 16 == 1 { -1 } else { 1 });
+                        }
+                        if id == 17 {
+                            appearance::refresh(h, v);
+                        }
                         let b = GetDlgItem(h, id);
                         SetWindowTextW(b, wide(&label(v, id)).as_ptr());
                         InvalidateRect(b, null(), 1);
@@ -154,6 +223,7 @@ unsafe extern "system" fn callback(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
 }
 pub fn run(file: PathBuf, test: bool) -> Result<()> {
     let mut v = settings(&file)?;
+    appearance::apply(&v);
     tray::FILE.set(file).map_err(|_| "Settings already open")?;
     unsafe {
         let class = tray::class_name("Settings")?;
@@ -170,7 +240,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         let wc = WNDCLASSW {
             lpfnWndProc: Some(callback),
             hInstance: instance,
-            hIcon: LoadIconW(instance, 1 as _),
+            hIcon: appearance::icon(32),
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
             hbrBackground: brush,
             lpszClassName: class.as_ptr(),
@@ -187,7 +257,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             444,
-            550,
+            658,
             null_mut(),
             null_mut(),
             instance,
@@ -212,25 +282,32 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             0,
             5,
             0,
-            wide("Segoe UI").as_ptr(),
+            wide(if appearance::fonts() {
+                "Onest"
+            } else {
+                "Segoe UI"
+            })
+            .as_ptr(),
         );
         for (id, x, y, width) in [
             (0, 18, 18, 392),
-            (10, 18, 56, 392),
-            (11, 18, 112, 392),
-            (12, 18, 168, 392),
-            (15, 18, 224, 392),
-            (3, 18, 286, 392),
-            (13, 18, 318, 392),
-            (14, 18, 374, 392),
-            (2, 18, 444, 184),
-            (1, 214, 444, 196),
+            (16, 18, 56, 392),
+            (17, 18, 112, 392),
+            (10, 18, 168, 392),
+            (11, 18, 224, 392),
+            (12, 18, 280, 392),
+            (15, 18, 336, 392),
+            (3, 18, 398, 392),
+            (13, 18, 430, 392),
+            (14, 18, 486, 392),
+            (2, 18, 556, 184),
+            (1, 214, 556, 196),
         ] {
             let (class, title, style) = if matches!(id, 0 | 3) {
                 (
                     "STATIC",
                     if id == 0 {
-                        "Click or use ← and → to change a setting"
+                        "Choose a setting or use ← and →"
                     } else {
                         "Limits for new Windows commands"
                     }
@@ -264,7 +341,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             v["memoryMiB"] = json!(0);
             v["closeMinutes"] = json!(5);
             let before = v.clone();
-            for id in 10..=15 {
+            for id in 10..=17 {
                 SendMessageW(h, WM_COMMAND, id, 0);
                 assert_ne!(before, v);
                 SendMessageW(h, WM_COMMAND, id + 65536, 0);
@@ -276,7 +353,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             let mut m = MSG::default();
             while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
                 let id = GetDlgCtrlID(m.hwnd);
-                if m.message == WM_KEYDOWN && (10..=15).contains(&id) && matches!(m.wParam, 37 | 39)
+                if m.message == WM_KEYDOWN && (10..=17).contains(&id) && matches!(m.wParam, 37 | 39)
                 {
                     SendMessageW(
                         h,

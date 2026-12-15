@@ -164,6 +164,7 @@ unsafe extern "system" fn monitor(h: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) 
 }
 fn layout(h: HWND, force: bool) -> Result<()> {
     let config = settings(CONFIG.get().unwrap())?;
+    crate::appearance::refresh(h, &config);
     let mode = config["mode"].as_str().unwrap();
     if let Some(timer) = IDLE.lock().unwrap().as_mut() {
         let reading = HISTORY.lock().unwrap().is_some();
@@ -430,6 +431,7 @@ pub fn arguments(d: &serde_json::Value, seconds: u64) -> Vec<String> {
 
 pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Result<()> {
     let cfg = settings(&file)?;
+    crate::appearance::apply(&cfg);
     let automatic = args == ["dashboard", "--auto-close"];
     let args = if automatic { &args[..1] } else { args };
     if automatic {
@@ -504,7 +506,7 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(proc),
                 hInstance: inst,
-                hIcon: LoadIconW(inst, 1 as _),
+                hIcon: crate::appearance::icon(32),
                 lpszClassName: class.as_ptr(),
                 hCursor: LoadCursorW(null_mut(), IDC_ARROW),
                 ..Default::default()
@@ -579,6 +581,18 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
             next()?;
             if test {
                 next()?;
+                if args == ["dashboard"] {
+                    let mut r = RECT::default();
+                    GetClientRect(h, &mut r);
+                    let dc = GetDC(h);
+                    let report = serde_json::json!({"task":"Interface test","status":"running","total":12,"output":8,"lines":[[1,"progress","Тест"]]});
+                    for theme in crate::appearance::THEMES {
+                        crate::appearance::apply(&serde_json::json!({"theme":theme}));
+                        draw(dc, r, &report);
+                    }
+                    crate::appearance::apply(&cfg);
+                    ReleaseDC(h, dc);
+                }
                 if args == ["dashboard"]
                     && crate::jobs::history(file.parent().unwrap()).is_ok_and(|r| !r.is_empty())
                 {
@@ -643,14 +657,7 @@ impl Surface for Canvas {
     }
     fn logo(&mut self, x: i32, y: i32, size: i32) {
         unsafe {
-            let icon = LoadImageW(
-                GetModuleHandleW(null()),
-                1 as _,
-                IMAGE_ICON,
-                size,
-                size,
-                LR_SHARED,
-            );
+            let icon = crate::appearance::icon(size);
             DrawIconEx(self.0, x, y, icon, size, size, 0, null_mut(), DI_NORMAL);
         }
     }
@@ -669,17 +676,26 @@ impl Surface for Canvas {
         }
         unsafe {
             let dc = self.0;
-            let name = match style {
-                Style::Time => "Consolas",
-                Style::Title => "Segoe UI Semibold",
-                _ => "Segoe UI",
+            let name = if crate::appearance::fonts() {
+                match style {
+                    Style::Time => "JetBrains Mono",
+                    Style::Title => "Onest SemiBold",
+                    Style::Editorial => "Georgia",
+                    _ => "Onest",
+                }
+            } else {
+                match style {
+                    Style::Time => "Consolas",
+                    Style::Title => "Segoe UI Semibold",
+                    _ => "Segoe UI",
+                }
             };
             let font = CreateFontW(
                 -size,
                 0,
                 0,
                 0,
-                if matches!(style, Style::Title) {
+                if matches!(style, Style::Title) && !crate::appearance::fonts() {
                     600
                 } else {
                     400
@@ -709,6 +725,8 @@ impl Surface for Canvas {
                 | DT_VCENTER
                 | if matches!(style, Style::Right) {
                     DT_RIGHT
+                } else if matches!(style, Style::Center) {
+                    DT_CENTER
                 } else {
                     0
                 };

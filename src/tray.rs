@@ -136,7 +136,7 @@ unsafe extern "system" fn callback(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
     }
 }
 pub fn run(file: PathBuf) -> Result<()> {
-    settings(&file)?;
+    crate::appearance::apply(&settings(&file)?);
     FILE.set(file).map_err(|_| "Already running")?;
     unsafe {
         let class = class_name("Tray")?;
@@ -176,7 +176,7 @@ pub fn run(file: PathBuf) -> Result<()> {
             uID: 1,
             uFlags: NIF_ICON | NIF_TIP | NIF_MESSAGE,
             uCallbackMessage: WM_APP,
-            hIcon: LoadIconW(instance, 1 as _),
+            hIcon: crate::appearance::icon(32),
             ..Default::default()
         };
         let tip = wide("SideLab · Settings");
@@ -184,8 +184,16 @@ pub fn run(file: PathBuf) -> Result<()> {
         if Shell_NotifyIconW(NIM_ADD, &icon) == 0 {
             return Err("Tray unavailable".into());
         }
+        SetTimer(hwnd, 1, 3000, None);
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            if msg.message == WM_TIMER
+                && let Ok(cfg) = settings(FILE.get().unwrap())
+                && crate::appearance::apply(&cfg)
+            {
+                icon.hIcon = crate::appearance::icon(32);
+                Shell_NotifyIconW(NIM_MODIFY, &icon);
+            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

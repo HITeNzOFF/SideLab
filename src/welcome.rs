@@ -142,13 +142,13 @@ struct Home {
     preview: Option<Child>,
     update: Option<std::thread::JoinHandle<Option<String>>>,
     open_release: bool,
-    detected: [bool; 6],
+    detected: [bool; ai::NAMES.len()],
 }
 const MODES_RU: [&str; 5] = ["Авто", "Второй экран", "Окно", "Мини-окно", "Без окна"];
 const BG: u32 = 0x101114;
 const WHITE: u32 = 0xe9ebf1;
 const MUTED: u32 = 0xa7adbb;
-const ACCENT: u32 = 0xc0c7ff;
+
 impl Home {
     fn tr<'a>(&self, en: &'a str, ru: &'a str) -> &'a str {
         if self.ru { ru } else { en }
@@ -361,7 +361,7 @@ impl Home {
                 !self.projects.is_empty()
                     && self.projects != self.saved
                     && !self.custom
-                    && self.client < 4
+                    && ai::location(self.client).is_some()
                     && self.detected[self.client]
             }
             _ => true,
@@ -496,7 +496,15 @@ impl Home {
             status,
         );
         c.rect(32, 485, 560, 1, 0x303239);
-        c.text(32, 516, 314, 14, ACCENT, Body, &self.notice);
+        c.text(
+            32,
+            516,
+            314,
+            14,
+            crate::appearance::accent(),
+            Body,
+            &self.notice,
+        );
     }
     fn action(&mut self, h: HWND, id: i32, back: bool) -> Result<()> {
         if !self.enabled(id) {
@@ -588,7 +596,9 @@ impl Home {
                         .into();
                 }
             }
-            13 => self.select_client((self.client + if back { 5 } else { 1 }) % 6),
+            13 => self.select_client(
+                (self.client + if back { ai::NAMES.len() - 1 } else { 1 }) % ai::NAMES.len(),
+            ),
             14 => self.folders_menu(h)?,
             20 => self.choose_folder(h, true)?,
             15 | 16 | 21 | 22 => {
@@ -680,7 +690,14 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 let (bg, fg) = if disabled {
                     (0x191b20, 0x848998)
                 } else if primary {
-                    (if pressed { 0x9da6ef } else { ACCENT }, 0x151729)
+                    (
+                        if pressed {
+                            0x9da6ad
+                        } else {
+                            crate::appearance::accent()
+                        },
+                        0x111215,
+                    )
                 } else if pressed {
                     (0x36394a, WHITE)
                 } else if (17..=19).contains(&id) {
@@ -847,6 +864,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     }
                 }
                 if let Ok(cfg) = settings(&home.file) {
+                    changed |= crate::appearance::refresh(h, &cfg);
                     if let Some(index) = tray::MODES.iter().position(|m| cfg["mode"] == *m) {
                         if index != home.mode {
                             home.mode = index;
@@ -884,6 +902,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
 }
 pub fn run(file: PathBuf, test: bool) -> Result<()> {
     let cfg = settings(&file)?;
+    crate::appearance::apply(&cfg);
     let detected = std::array::from_fn(ai::detected);
     let mut home = Box::new(Home {
         mode: tray::MODES
@@ -929,7 +948,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         let wc = WNDCLASSW {
             lpfnWndProc: Some(proc),
             hInstance: instance,
-            hIcon: LoadIconW(instance, 1 as _),
+            hIcon: crate::appearance::icon(32),
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
             hbrBackground: CreateSolidBrush(0x141110),
             lpszClassName: class.as_ptr(),

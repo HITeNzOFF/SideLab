@@ -2,13 +2,14 @@ use crate::{check_path::Root, *};
 use sha2::{Digest, Sha256};
 use std::io::Write;
 
-pub const NAMES: [&str; 6] = [
+pub const NAMES: [&str; 7] = [
     "Codex",
     "Claude Desktop",
     "Cursor",
     "VS Code",
     "Claude Code",
     "Other MCP client",
+    "Gemini CLI",
 ];
 
 pub fn location(id: usize) -> Option<PathBuf> {
@@ -22,6 +23,7 @@ pub fn location(id: usize) -> Option<PathBuf> {
         1 => roaming.join(r"Claude\claude_desktop_config.json"),
         2 => home.join(r".cursor\mcp.json"),
         3 => roaming.join(r"Code\User\mcp.json"),
+        6 => home.join(r".gemini\settings.json"),
         _ => return None,
     })
 }
@@ -340,7 +342,7 @@ fn existing_servers_survive() -> Result<()> {
     let first = target(&store, &one)?;
     let two = vec![dir.to_owned(), store.clone()];
     let next = target(&store, &two)?;
-    for id in 0..4 {
+    for id in [0, 1, 2, 3, 6] {
         let file = dir.join(format!("config{id}"));
         let previous = match id {
             0 => "# note\n[mcp_servers.previous]\ncommand='keep'",
@@ -373,7 +375,7 @@ fn existing_servers_survive() -> Result<()> {
             .flatten()
             .filter(|e| e.path().extension().is_some_and(|x| x == "bak"))
             .count(),
-        12
+        15
     );
     Ok(())
 }

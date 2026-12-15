@@ -31,7 +31,7 @@ fn config_and_mcp() {
     let cfg = format!("{dir}\\test.json");
     cli(&["init", &cfg, dir], "", true);
     cli(&["init", &cfg], "", false);
-    for kind in ["claude", "codex", "vscode"] {
+    for kind in ["claude", "codex", "vscode", "gemini"] {
         assert!(cli(&["connect", &cfg, kind], "", true).contains("mcp"))
     }
     let input=[json!({"method":"initialize"}),json!({"method":"tools/list"}),json!({"method":"tools/call","params":{"name":"check_project","arguments":{"project":"project"}}}),json!({"method":"tools/call","params":{"name":"check_project","arguments":{"project":"unknown"}}})].into_iter().map(|mut v|{v["jsonrpc"]=json!("2.0");v["id"]=json!(1);v.to_string()+"\n"}).collect::<String>();
@@ -132,6 +132,38 @@ fn fixture() {
                 null(),
             );
         }
+        CreateWindowExW(
+            0,
+            windows_sys::w!("STATIC"),
+            windows_sys::w!("Profiles:"),
+            WS_CHILD | WS_VISIBLE,
+            235,
+            145,
+            85,
+            24,
+            h,
+            4 as _,
+            instance,
+            null(),
+        );
+        let list = CreateWindowExW(
+            0,
+            windows_sys::w!("LISTBOX"),
+            windows_sys::w!("Profiles"),
+            WS_CHILD | WS_VISIBLE | WS_BORDER | LBS_NOTIFY as u32,
+            20,
+            145,
+            200,
+            53,
+            h,
+            3 as _,
+            instance,
+            null(),
+        );
+        assert!(!list.is_null());
+        for v in [windows_sys::w!("Debug"), windows_sys::w!("Release")] {
+            SendMessageW(list, LB_ADDSTRING, 0, v as _);
+        }
         SetTimer(h, 1, 30000, None);
         ShowWindow(h, SW_SHOW);
         let mut msg = MSG::default();
@@ -186,6 +218,13 @@ fn isolated_window() {
         d["ProcessId"]
     );
     let t = worker(json!({"action":"tree"}), true);
+    let list = t["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["Select"] == true)
+        .unwrap_or_else(|| panic!("{t}"));
+    assert_ne!(list["Name"], "", "{t}");
     let id = &t["controls"]
         .as_array()
         .unwrap()
@@ -216,8 +255,24 @@ fn isolated_window() {
         + &rpc("window_batch", json!({"steps":[step]}))
         + &rpc("window_image", json!({})));
     let body = |v: &Value| {
-        serde_json::from_str::<Value>(v["content"][0]["text"].as_str().unwrap()).unwrap()
+        serde_json::from_str::<Value>(v["content"][0]["text"].as_str().unwrap())
+            .unwrap_or_else(|_| panic!("{v}"))
     };
+
+    let pick =
+        json!({"action":"select","control":list["Control"],"name":list["Name"],"value":"Release"});
+    let readonly = run(rpc("window_action", pick.clone())
+        + &rpc(
+            "window_wait",
+            json!({"name":"Run test","expect":"enabled","seconds":1}),
+        )
+        + &rpc(
+            "window_wait",
+            json!({"name":"Ready","expect":"gone","seconds":1}),
+        ));
+    assert_eq!(readonly[0]["isError"], true);
+    assert_eq!(body(&readonly[1])["found"], true);
+    assert_eq!(body(&readonly[2])["found"], false);
     let rev = body(&read[0])["rev"].clone();
     assert_eq!(body(&read[1])["found"], true);
     assert_eq!(read[2]["isError"], true);
@@ -271,6 +326,27 @@ fn isolated_window() {
     assert_eq!(
         worker(json!({"action":"wait","name":"Ready","seconds":1}), true)["found"],
         false
+    );
+    let picks = run(rpc("window_action", pick.clone())
+        + &rpc(
+            "window_batch",
+            json!({"steps":[pick,{"action":"wait","name":"Ready","expect":"gone"}]}),
+        ));
+    assert_eq!(picks[0]["isError"], Value::Null, "{picks:?}");
+    assert_eq!(body(&picks[0])["Verified"], true);
+    assert_eq!(body(&picks[1])["verified"], 2);
+    let selected = run(rpc(
+        "window_controls",
+        json!({"filter":"Release","brief":true}),
+    ));
+    assert_eq!(body(&selected[0])["controls"][0]["Selected"], true);
+    worker(
+        json!({"action":"wait","name":"Passed","expect":"invalid"}),
+        false,
+    );
+    worker(
+        json!({"action":"select","control":list["Control"],"name":list["Name"],"value":"Missing"}),
+        false,
     );
     worker(json!({"action":"batch","steps":[step]}), false);
     assert_eq!(

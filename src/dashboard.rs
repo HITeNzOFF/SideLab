@@ -179,9 +179,9 @@ fn monitor_data() {
     assert_eq!(clock(&json!("12:00")), "12:00");
     #[cfg(windows)]
     {
-        assert_eq!(navigation(1920, 1080, 300, 65, false), Some(72));
-        assert_eq!(navigation(1920, 1080, 400, 65, true), Some(37));
-        assert_eq!(navigation(1920, 1080, 500, 65, true), Some(39));
+        assert_eq!(navigation(1920, 1080, 200, 220, false), Some(72));
+        assert_eq!(navigation(1920, 1080, 75, 220, true), Some(37));
+        assert_eq!(navigation(1920, 1080, 360, 220, true), Some(39));
         assert_eq!(navigation(480, 240, 165, 22, false), Some(72));
         assert_eq!(navigation(480, 240, 165, 88, false), None);
     }
@@ -192,13 +192,24 @@ const HEADER: u32 = 0x1e2026;
 const RULE: u32 = 0x34373f;
 const WHITE: u32 = 0xe9ebf1;
 const MUTED: u32 = 0xa7adbb;
-const ACCENT: u32 = 0xc0c7ff;
+#[path = "layouts.rs"]
+mod layouts;
+#[cfg(windows)]
+use crate::appearance::{accent, theme};
+#[cfg(unix)]
+fn theme() -> &'static str {
+    "Studio"
+}
+#[cfg(unix)]
+fn accent() -> u32 {
+    0xd7dfea
+}
 const MINT: u32 = 0x96ddc5;
 const RED: u32 = 0xffaaa6;
 fn state(s: &Value) -> (&'static str, u32, u32) {
     match s["status"].as_str() {
         Some("ok") => ("Completed", MINT, 0x20332f),
-        Some("running") => ("Running", ACCENT, 0x2a2d41),
+        Some("running") => ("Running", accent(), 0x2a2d41),
         Some("error") => ("Failed", RED, 0x3c2729),
         Some("skip") => ("Skipped", 0xf4cb91, 0x382f25),
         Some("empty") => ("Empty", MUTED, RULE),
@@ -214,6 +225,8 @@ pub enum Style {
     Title,
     Time,
     Right,
+    Center,
+    Editorial,
 }
 use Style::*;
 pub trait Surface {
@@ -242,6 +255,9 @@ pub trait Surface {
 }
 #[cfg(windows)]
 pub fn navigation(w: i32, h: i32, x: i32, y: i32, reading: bool) -> Option<usize> {
+    if layouts::full(w, h) {
+        return layouts::hit(w, h, x, y, reading);
+    }
     if w < 335 || h < 176 {
         return None;
     }
@@ -265,6 +281,9 @@ pub fn navigation(w: i32, h: i32, x: i32, y: i32, reading: bool) -> Option<usize
 }
 
 pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
+    if layouts::full(w, h) {
+        return layouts::draw(c, w, h, s);
+    }
     c.rect(0, 0, w, h, BG);
     if w < 210 || h < 110 {
         return;
@@ -364,7 +383,7 @@ pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
     if s["local"] == true || s["archive"].is_string() {
         let start = m + 9 * u;
         if let Some(page) = s["archive"].as_str() {
-            c.text(start, top / 2, start + 5 * u, u, ACCENT, Title, "‹  Live");
+            c.text(start, top / 2, start + 5 * u, u, accent(), Title, "‹  Live");
             c.text(
                 start + 5 * u,
                 top / 2,
@@ -393,7 +412,7 @@ pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
                 "›",
             );
         } else {
-            c.text(start, top / 2, start + 5 * u, u, ACCENT, Title, "History");
+            c.text(start, top / 2, start + 5 * u, u, accent(), Title, "History");
         }
         if right > start + 24 * u {
             c.text(right - 12 * u, top / 2, right, u, MUTED, Right, &stamp);
@@ -538,7 +557,7 @@ pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
         let (mark, fg) = match row[1].as_str() {
             Some("ok") => ("✓", MINT),
             Some("error") => ("×", RED),
-            Some("progress") => ("›", ACCENT),
+            Some("progress") => ("›", accent()),
             _ => ("·", MUTED),
         };
         let mut a = x;
@@ -559,7 +578,7 @@ pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
                     y,
                     logend,
                     u - 1,
-                    if fg == ACCENT { ACCENT } else { MUTED },
+                    if fg == accent() { accent() } else { MUTED },
                     Right,
                     checks,
                 );
@@ -643,7 +662,7 @@ pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
             "—".into()
         };
         for (n, title, key, value, col) in [
-            (0, "CPU", "cpu", cpu, ACCENT),
+            (0, "CPU", "cpu", cpu, accent()),
             (1, "Memory", "ram", mem, MINT),
         ] {
             let y = sep + unit * (5 + 4 * n) / 2;

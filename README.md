@@ -4,7 +4,7 @@
 
 ## [Download SideLab for Windows x64](https://github.com/HITeNzOFF/SideLab/releases/latest/download/SideLab-Setup.exe)
 
-[Portable ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v0.5.1/SideLab-0.5.1-windows-x64.zip) · [Release notes and checksums](https://github.com/HITeNzOFF/SideLab/releases/latest) · [CLI reference](RUST.md) · [MCP guide](bridge/README.md)
+[Portable ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v0.8.0/SideLab-0.8.0-windows-x64.zip) · [Release notes and checksums](https://github.com/HITeNzOFF/SideLab/releases/latest) · [CLI reference](RUST.md) · [MCP guide](bridge/README.md)
 
 ### Try it in three steps
 
@@ -12,9 +12,31 @@
 2. **Open SideLab** from Start. Leave **Auto** selected for a second monitor or a compact window on one display.
 3. **Select Run demo.** Watch 24 local checks finish in 15 seconds. No terminal, administrator account, virtual machine or AI subscription is needed for the demo.
 
-![SideLab showing progress during a real local test, task history and system usage](assets/demo.gif)
+![Studio in Titanium during a local self-test, with task history and system-wide CPU and memory usage](assets/studio.png)
 
-*Recording played at twice normal speed. The graphs show total system usage.*
+## What's new in 0.8.0
+
+- **Run a queue locally.** Choose up to 16 folders and select **Check folders**. Pause, resume or cancel the queue. Press **H** in the monitor to review results. For an assistant, `check_projects` checks several aliases in one request and `brief` keeps replies short.
+- **Follow a private window.** Choose **Live view** for a configured window with image permission. Use `auto --live` for a temporary preview. With separate action permission, an assistant can select an item in a supported list and verify the selection. It can also wait for a button to become enabled or a message to disappear.
+- **Connect Gemini CLI.** Choose Gemini CLI on the start screen or use the [manual setup](#manual-assistant-setup). Existing connections keep their permissions.
+- **Control resource use.** Set optional CPU and memory limits for new Windows command trees. Task monitors close after five idle minutes by default. A monitor opened manually stays open. If a task is marked interrupted, inspect the result before retrying.
+
+## Choose a theme and logo color
+
+Open **Settings**, choose **Theme** and **Logo color** independently, then select **Save**. **Studio** with **Titanium** is the default. Choose **Window** or **Second display** to see a full layout. Below 900 × 500 pixels of usable space, the monitor switches to a compact layout.
+
+| Theme | What you see |
+| --- | --- |
+| Studio | Task log with recent tasks and resource graphs in a sidebar |
+| Signal | A wide progress bar above a two-column report |
+| Orbit | Circular progress indicator |
+| Folio | Serif headings and warm tones |
+| Trace | A timeline of events |
+| Quiet | A focused view of the current task |
+
+Choose Titanium, Glacier, Jade, Volt, Ember, Copper, Iris or Signal for the in-app logo and accents. The executable icon stays Titanium. SideLab loads Onest and JetBrains Mono privately on Windows.
+
+![Settings with independent theme and logo color controls, display mode, timers and resource limits](assets/settings.png)
 
 **Using the ZIP?** Extract the whole folder to a writable location and open **SideLabUI.exe**. Keep the two executables together. The tray menu can reopen the main window after you close it.
 
@@ -29,19 +51,13 @@
 | Client | Setup |
 | --- | --- |
 | Codex desktop and CLI | Connect using the Codex configuration folder |
-| Claude Desktop, Cursor, VS Code | Connect using the default settings folder and plain JSON |
+| Claude Desktop, Cursor, VS Code, Gemini CLI | Connect using the default settings folder and plain JSON |
 | Claude Code | Copy the registration command, review it and run it in PowerShell |
 | Other MCP clients with stdio | Copy the server configuration and adapt it to the client |
 
 Open your client once to create its settings folder. If **Connect** stays disabled, use **Copy config**. Finding a folder does not confirm that the client has loaded the server. SideLab backs up existing settings in the same folder. It leaves custom entries and connections from other copies alone.
 
 Use the folder menu to replace or remove a folder, then select **Save folders**. Aliases follow the list order (`project`, `project2`, …), so review them after removing a folder. **Disconnect** removes the entire managed connection. Reload your client after changes. For custom paths, comments in JSON, logs and window permissions, see the [MCP guide](bridge/README.md).
-
-## Local development build (0.7.0-dev)
-
-The download links above still point to the stable release. In the development build, **Check folders** runs selected folders locally without connecting an assistant. Use **Pause**, **Resume** or **Cancel** while the queue runs. In the monitor, select **History** or press H to browse previous tasks. **Live view** opens a private window configuration shared with image permission. See the [CLI reference](RUST.md) for automatic previews and compact reports.
-
-In **Settings**, you can cap CPU and memory for new Windows commands. Both limits start off. Task monitors close after five idle minutes by default. Open the monitor manually to keep it on screen. If monitoring stops unexpectedly, check the last report before running the command again.
 
 ## What can I do next?
 
@@ -135,9 +151,10 @@ SideLab.exe init targets.json C:\Projects\Example C:\Logs\build.log
 SideLab.exe connect targets.json codex
 SideLab.exe connect targets.json claude
 SideLab.exe connect targets.json vscode
+SideLab.exe connect targets.json gemini
 ```
 
-Run the `connect` command for your client. It prints a TOML fragment for Codex or a JSON fragment for Claude or VS Code. Merge the fragment into the client's MCP configuration and reload the client. Existing client settings are left untouched. See the [MCP guide](bridge/README.md) for aliases and permissions.
+Run the `connect` command for your client. It prints a TOML fragment for Codex or a JSON fragment for Claude, VS Code or Gemini CLI. Merge the fragment into the client's MCP configuration and reload the client. Existing client settings are left untouched. See the [MCP guide](bridge/README.md) for aliases and permissions.
 
 Try asking your assistant:
 
@@ -146,8 +163,9 @@ Try asking your assistant:
 | Tool | Availability |
 | --- | --- |
 | `list_targets`, `check_project`, `summarize_log` | Available by default for configured aliases |
+| `check_projects` | Available with two or more project aliases |
 | `window_controls`, `window_wait` | Requires an explicitly shared private desktop window |
-| `window_action`, `window_batch` | Requires permission to invoke, toggle or set a control |
+| `window_action`, `window_batch` | Requires permission to invoke, toggle, set or select a control |
 | `window_image` | Requires separate permission to share pixels |
 
 MCP does not expose a general command runner. For Codex users who also want local CLI workflows, copy [outputs/lab](outputs/lab) into your skills directory as `lab` and check the executable path in [SKILL.md](outputs/lab/SKILL.md). The skill and MCP server work independently.

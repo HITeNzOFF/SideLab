@@ -46,9 +46,11 @@ pub fn run(a: &[String]) -> Result<()> {
                 "cursor" => 2,
                 "vscode" => 3,
                 "claude-code" => 4,
+                "gemini" => 6,
                 _ => {
                     return Err(
-                        "Expected json, claude, codex, cursor, vscode or claude-code".into(),
+                        "Expected json, claude, codex, cursor, vscode, gemini or claude-code"
+                            .into(),
                     );
                 }
             };

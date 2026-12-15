@@ -36,58 +36,28 @@ impl Surface for Canvas {
         }
     }
     fn logo(&mut self, x: i32, y: i32, size: i32) {
-        // Horizontal spans of the three folds in assets/sidelab.svg.
+        // Shift, in the same 100-unit square as the Windows icon.
         for i in 0..size {
-            let v = i as f32 * 64. / size as f32;
-            let mut span = |a: f32, b: f32, color| {
-                let scale = size as f32 / 64.;
+            for flip in [false, true] {
+                let t = 100. * (i as f32 + 0.5) / size as f32;
+                let v = if flip { 100. - t } else { t };
+                if !(8.0..62.).contains(&v) {
+                    continue;
+                }
+                let a = 8. + (62. - v) * 0.625;
+                let b = if v < 32. {
+                    91. - (v - 8.) * 0.625
+                } else {
+                    36. + (62. - v) * 0.625
+                };
+                let (l, r) = if flip { (100. - b, 100. - a) } else { (a, b) };
+                let palette = [0xf2f4f7, 0x98a5b6, 0xb6bfcc, 0x647388];
                 self.rect(
-                    x + (a * scale).round() as i32,
+                    x + (l * size as f32 / 100.).round() as i32,
                     y + i,
-                    ((b - a) * scale).round() as i32,
+                    ((r - l) * size as f32 / 100.).round() as i32,
                     1,
-                    color,
-                )
-            };
-            if (6.0..30.).contains(&v) {
-                span(
-                    22. - (v - 6.) * 17. / 24.,
-                    if v < 19. {
-                        62. - (v - 6.) * 9. / 13.
-                    } else {
-                        28. - (v - 19.) * 8. / 11.
-                    },
-                    0xc0c7ff,
-                );
-            }
-            if (20.0..44.).contains(&v) {
-                span(
-                    if v < 30. {
-                        12. - (v - 20.) * 0.7
-                    } else {
-                        5. + (v - 30.) * 47. / 14.
-                    },
-                    if v < 34. {
-                        12. + (v - 20.) * 47. / 14.
-                    } else {
-                        59. - (v - 34.) * 0.7
-                    },
-                    0x919ce6,
-                );
-            }
-            if (40.0..58.).contains(&v) {
-                span(
-                    if v < 45. {
-                        40. - (v - 40.) * 0.8
-                    } else {
-                        11. - (v - 45.) * 9. / 13.
-                    },
-                    if v < 44. {
-                        40. + (v - 40.) * 3.
-                    } else {
-                        52. - (v - 44.) * 10. / 14.
-                    },
-                    0x96ddc5,
+                    palette[usize::from(flip) + 2 * usize::from(v >= 38.)],
                 );
             }
         }

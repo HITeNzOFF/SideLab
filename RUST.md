@@ -7,6 +7,7 @@ Use SideLab.exe with the arguments below. Paths to checked files, programs and d
 | plan [--live] TARGET [ARGS], auto [--live] TARGET [ARGS] | Preview or execute routing. Use absolute paths. |
 | window CONFIG | Read a JSON request on stdin for a previously shared private window |
 | welcome | Open the home window with display options, demo and assistant setup |
+| appearance [THEME LOGO] | Show preferences or save both, e.g. `appearance Studio Titanium`. See [themes and colors](README.md#choose-a-theme-and-logo-color). |
 | tray, settings, mode [Auto/Second/Window/Compact/Headless] | Display preferences in work/display.json |
 | limits [CPU_PERCENT MEMORY_MIB] | Show or save limits for new Windows commands |
 | view dashboard [--auto-close], view dashboard-guest, view guest | Windows tasks, guest tasks or X11 screen |
