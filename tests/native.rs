@@ -290,7 +290,13 @@ fn routing() {
     let gui = p.join("SideLabUI.exe");
     fs::copy(EXE, &local).unwrap();
     fs::copy(env!("CARGO_BIN_EXE_SideLabUI"), &gui).unwrap();
+    let linked = p.join("linked.exe");
+    fs::hard_link(&gui, &linked).unwrap();
+    fs::hard_link(&log, p.join("duplicate.log")).unwrap();
+    cli(&["plan", log.to_str().unwrap()], "", false);
+    fs::remove_file(p.join("duplicate.log")).unwrap();
     for (path, engine, op) in [
+        (linked.to_str().unwrap(), "private", "start"),
         (p.to_str().unwrap(), "local", "check"),
         (log.to_str().unwrap(), "local", "log"),
         (local.to_str().unwrap(), "local", "watch"),

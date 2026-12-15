@@ -473,7 +473,7 @@ pub fn start(args: &[String]) -> Result<Value> {
             &mut FILETIME::default(),
         )?;
         let start = (created.dwHighDateTime as u64) << 32 | created.dwLowDateTime as u64;
-        for _ in 0..200 {
+        for attempt in 0..200 {
             if WaitForSingleObject(pi.hProcess, 50) != WAIT_TIMEOUT {
                 return Err("App exited or redirected".into());
             }
@@ -493,7 +493,9 @@ pub fn start(args: &[String]) -> Result<Value> {
                     windows.push(json!({"Window":h.0 as usize,"Title":String::from_utf16_lossy(&title[..len])}));
                 }
             }
-            if !windows.is_empty() {
+            // Wait briefly for a named window when helpers appear before the main UI.
+            windows.sort_by_key(|w| w["Title"] == "");
+            if !windows.is_empty() && (attempt >= 39 || windows[0]["Title"] != "") {
                 CloseHandle(pi.hProcess)?;
                 CloseDesktop(desk)?;
                 return Ok(

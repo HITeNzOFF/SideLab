@@ -52,18 +52,21 @@ pub fn plan(args: &[String]) -> Result<(&'static str, Vec<String>)> {
         v.push("--brief".into());
         return Ok(("local", v));
     }
-    let mut f = scan::open(p)?;
+
     let ext = p
         .extension()
         .and_then(|x| x.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
     if matches!(ext.as_str(), "log" | "out" | "txt") && extra.is_empty() {
+        scan::open(p)?;
         return Ok(("local", vec!["log".into(), target.clone()]));
     }
     if ext != "exe" {
         return Err("Unsupported target".into());
     }
+    // Windows and Git install hard-linked executables. Only inspect the PE header here.
+    let mut f = crate::check_path::verified_file(p)?;
     let mut header = [0; 64];
     f.read_exact(&mut header)?;
     let offset = u32::from_le_bytes(header[60..].try_into()?);

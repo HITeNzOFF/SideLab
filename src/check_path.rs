@@ -143,6 +143,9 @@ fn pin(p: &Path, alias: bool, pins: &mut Vec<File>) -> Result<File> {
     Err("Missing directory".into())
 }
 pub fn file(p: &Path) -> Result<File> {
+    crate::scan::single(verified_file(p)?)
+}
+pub fn verified_file(p: &Path) -> Result<File> {
     let f = OpenOptions::new()
         .read(true)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
@@ -151,5 +154,5 @@ pub fn file(p: &Path) -> Result<File> {
         return Err(blocked(p, "reparse"));
     }
     verify(&f, p)?;
-    crate::scan::single(f)
+    Ok(f)
 }
