@@ -23,3 +23,5 @@ To share a private desktop window, save the JSON from start to session.json and 
 - Use `window_wait` with an exact name and optional seconds below the server timeout (default 90 seconds). A timeout returns found=false unless the worker itself times out.
 - With actions enabled, `window_batch` accepts up to 12 steps. Use wait, invoke, toggle or set. Set takes name, control and value. See the [batch example](../outputs/lab/windows.md). The worker validates the steps before acting. Inspect the window before retrying a failed batch because earlier steps can already have completed.
 - With images enabled, request `window_image` with `{"crop":[0,0,320,180]}` for a window-relative region.
+
+Use absolute local paths. Log targets accept .log, .out and .txt. SideLab validates target definitions before connecting. The timeout (5–600 seconds, default 90) applies to project, log and window workers. After a timeout, check the current state before retrying.

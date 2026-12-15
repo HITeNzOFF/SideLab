@@ -20,7 +20,7 @@ fn blocked(p: &Path, kind: &str) -> Box<dyn std::error::Error> {
         json!({"status":"error","code":"linked_path","type":kind,"component":p,"hint":"Use the verified physical path."}),
     ))
 }
-fn disk(p: &Path) -> Result<()> {
+pub fn disk(p: &Path) -> Result<()> {
     let mut parts = p.components();
     if !matches!(parts.next(),Some(Component::Prefix(x)) if matches!(x.kind(),std::path::Prefix::Disk(_)))
         || parts.next() != Some(Component::RootDir)

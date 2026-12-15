@@ -64,8 +64,11 @@ pub fn single(f: File) -> Result<File> {
     }
     Ok(f)
 }
+pub fn log_path(p: &Path) -> bool {
+    matches!(ext(p).as_str(), "txt" | "out" | "log")
+}
 pub fn log(p: &Path, limit: usize) -> Result<String> {
-    if !matches!(ext(p).as_str(), "txt" | "out" | "log") {
+    if !log_path(p) {
         return Err("Expected text log".into());
     }
     summarize(BufReader::new(open(p)?), limit)
@@ -206,9 +209,12 @@ fn files(root: &Path, profile: &str, unsupported: &mut usize) -> Result<BTreeMap
     }
     Ok(files)
 }
+pub fn valid_profile(profile: &str) -> bool {
+    matches!(profile, "Files" | "Skyrim" | "RimWorld" | "Auto")
+}
 pub fn check(root: &Path, profile: &str, limit: usize, cache: &Path) -> Result<Value> {
     local(root)?;
-    if !matches!(profile, "Files" | "Skyrim" | "RimWorld" | "Auto") {
+    if !valid_profile(profile) {
         return Err("Invalid profile".into());
     }
     let mut unsupported = 0;

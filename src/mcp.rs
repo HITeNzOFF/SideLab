@@ -106,7 +106,7 @@ fn window(d: &Value, tool: &str, a: &Value, timeout: u64, previous: &mut Value) 
                 .map_or(Some(10.min(timeout - 1)), Value::as_u64)
                 .ok_or("Seconds")?;
             if seconds == 0 || seconds >= timeout {
-                return Err("Timeout".into());
+                return Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into());
             }
             q["action"] = json!("wait");
             q["name"] = a["name"].clone();
@@ -146,8 +146,19 @@ fn window(d: &Value, tool: &str, a: &Value, timeout: u64, previous: &mut Value) 
         }
         _ => return Err("Disabled".into()),
     }
+    let mut result = run_worker("window-worker", &q, timeout)?;
+    if tool == "window_controls" && (a["brief"] == true || a.get("since").is_some()) {
+        result = delta(result, a, previous)?;
+    }
+    if tool == "window_image" {
+        Ok(result)
+    } else {
+        Ok(text(result))
+    }
+}
+fn run_worker(mode: &str, q: &Value, timeout: u64) -> Result<Value> {
     let mut child = Command::new(std::env::current_exe()?)
-        .arg("window-worker")
+        .arg(mode)
         .creation_flags(0x08000000)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -168,20 +179,15 @@ fn window(d: &Value, tool: &str, a: &Value, timeout: u64, previous: &mut Value) 
         if std::time::Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("Timeout".into());
+            return Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into());
         }
         std::thread::sleep(std::time::Duration::from_millis(15));
     }
     let out = reader.join().map_err(|_| "Worker failed")??;
-    let mut result = serde_json::from_slice::<Value>(&out)?;
-    if tool == "window_controls" && (a["brief"] == true || a.get("since").is_some()) {
-        result = delta(result, a, previous)?;
+    if !child.wait()?.success() {
+        return Err("Worker failed".into());
     }
-    if tool == "window_image" {
-        Ok(result)
-    } else {
-        Ok(text(result))
-    }
+    Ok(serde_json::from_slice(&out)?)
 }
 fn delta(mut r: Value, a: &Value, prev: &mut Value) -> Result<Value> {
     use sha2::{Digest, Sha256};
@@ -241,8 +247,32 @@ fn call(c: &Value, p: &Value, previous: &mut Value) -> Result<Value> {
                 json!({"projects":projects,"logs":c["logs"].as_object().map(|m|m.keys().collect::<Vec<_>>()).unwrap_or_default(),"details":limit>0}),
             ))
         }
+        "check_project" | "summarize_log" => {
+            let item = if name == "check_project" {
+                target("projects", "project")?
+            } else {
+                target("logs", "log")?
+            };
+            run_worker(
+                "file-worker",
+                &json!({"tool":name,"target":item,"limit":limit}),
+                c["timeout"].as_u64().unwrap_or(90),
+            )
+        }
+        _ => window(
+            c.get("desktop").ok_or("No session")?,
+            name,
+            a,
+            c["timeout"].as_u64().unwrap_or(90),
+            previous,
+        ),
+    }
+}
+pub fn file_worker(job: Value) -> Result<Value> {
+    let t = &job["target"];
+    let limit = job["limit"].as_u64().ok_or("Missing limit")?.min(20) as usize;
+    match job["tool"].as_str().ok_or("Missing tool")? {
         "check_project" => {
-            let t = target("projects", "project")?;
             let root = crate::check_path::Root::resolve(
                 Path::new(t["path"].as_str().ok_or("No path")?),
                 None,
@@ -259,16 +289,10 @@ fn call(c: &Value, p: &Value, previous: &mut Value) -> Result<Value> {
             Ok(text(r))
         }
         "summarize_log" => Ok(text(scan::log(
-            Path::new(target("logs", "log")?["path"].as_str().ok_or("No log")?),
+            Path::new(t["path"].as_str().ok_or("No log")?),
             limit,
         )?)),
-        _ => window(
-            c.get("desktop").ok_or("No session")?,
-            name,
-            a,
-            c["timeout"].as_u64().unwrap_or(90),
-            previous,
-        ),
+        _ => Err("Invalid tool".into()),
     }
 }
 pub fn validate(c: &Value) -> Result<()> {
@@ -283,7 +307,19 @@ pub fn validate(c: &Value) -> Result<()> {
     }
     for group in ["projects", "logs"] {
         if let Some(obj) = c.get(group) {
-            for alias in obj.as_object().ok_or("Invalid aliases")?.keys() {
+            for (alias, item) in obj.as_object().ok_or("Invalid aliases")? {
+                let path = Path::new(item["path"].as_str().ok_or("Missing target path")?);
+                crate::check_path::disk(path)?;
+                if group == "projects"
+                    && item
+                        .get("profile")
+                        .is_some_and(|v| !v.as_str().is_some_and(scan::valid_profile))
+                {
+                    return Err("Invalid project profile".into());
+                }
+                if group == "logs" && !scan::log_path(path) {
+                    return Err("Expected .log, .out or .txt".into());
+                }
                 if alias.is_empty()
                     || alias.len() > 48
                     || !alias
@@ -338,7 +374,7 @@ pub fn serve(c: Value) -> Result<()> {
         }
         let Some(id) = req.get("id") else { continue };
         let mut reply = json!({"jsonrpc":"2.0","id":id});
-        let denied = || json!({"isError":true,"content":[{"type":"text","text":"Unavailable or denied. Verify state before retrying."}]});
+
         match req["method"].as_str().unwrap_or("") {
             "initialize" => {
                 ready = true;
@@ -348,7 +384,13 @@ pub fn serve(c: Value) -> Result<()> {
             "tools/list" if ready => reply["result"] = json!({"tools":tools(&c)}),
             "tools/call" if ready => {
                 reply["result"] =
-                    call(&c, &req["params"], &mut previous).unwrap_or_else(|_| denied())
+                    call(&c, &req["params"], &mut previous).unwrap_or_else(|e| {
+    let reason = match e.downcast_ref::<io::Error>().map(io::Error::kind) {
+        Some(io::ErrorKind::TimedOut) => "Timeout",
+        _ => "Unavailable or denied",
+    };
+    json!({"isError":true,"content":[{"type":"text","text":format!("{reason}. Verify state before retrying.")}]})
+})
             }
             _ => reply["error"] = json!({"code":-32601,"message":"Unsupported method"}),
         }

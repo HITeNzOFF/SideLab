@@ -31,6 +31,7 @@ pub fn run(a: &[String]) -> Result<()> {
                 scan::open(Path::new(p))?;
                 v["logs"]["log"] = json!({"path":p})
             }
+            mcp::validate(&v)?;
             serde_json::to_writer_pretty(fs::File::create_new(path)?, &v)?;
         }
         "connect" if a.len() <= 3 => {

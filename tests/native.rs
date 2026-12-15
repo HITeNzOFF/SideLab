@@ -321,3 +321,30 @@ fn routing() {
     assert!(result.status.success());
     assert!(String::from_utf8_lossy(&result.stdout).contains("exit=0"));
 }
+#[test]
+fn mcp_targets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_str().unwrap();
+    let cfg = format!("{dir}\\targets.json");
+    let bad = format!("{dir}\\bad.bin");
+    fs::write(&bad, "").unwrap();
+    cli(&["init", &cfg, dir, &bad], "", false);
+    assert!(!std::path::Path::new(&cfg).exists());
+    for project in [
+        json!({"path":"relative"}),
+        json!({"path":dir,"profile":"Other"}),
+    ] {
+        fs::write(&cfg, json!({"projects":{"main":project}}).to_string()).unwrap();
+        cli(&["connect", &cfg, "codex"], "", false);
+    }
+    let log = format!("{dir}\\build.OUT");
+    fs::write(&log, "warning: private\nerror: private\n").unwrap();
+    fs::write(&cfg, json!({"logs":{"build":{"path":log}}}).to_string()).unwrap();
+    let req = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"summarize_log","arguments":{"log":"build"}}});
+    let init = json!({"jsonrpc":"2.0","id":0,"method":"initialize"});
+    let out = cli(&["mcp", &cfg], &format!("{init}\n{req}\n"), true);
+    assert!(
+        out.contains("lines=2 errorLines=1 warningLines=1") && !out.contains("private"),
+        "{out}"
+    );
+}

@@ -208,6 +208,10 @@ fn main() -> Result<()> {
             q["desktop"] = c.get("desktop").ok_or("Share a window first")?.clone();
             println!("{}", window::worker(&q)?)
         }
+        Some("file-worker") => println!(
+            "{}",
+            mcp::file_worker(serde_json::from_reader(std::io::stdin().lock())?)?
+        ),
         Some("window-worker") => println!(
             "{}",
             window::worker(&serde_json::from_reader(std::io::stdin().lock())?)?
