@@ -60,6 +60,7 @@ fn config_and_mcp() {
 #[test]
 fn ui() {
     cli(&["settings-check"], "", true);
+    cli(&["welcome-check"], "", true);
     cli(&["view-check", "dashboard"], "", true);
 }
 use std::ptr::{null, null_mut};

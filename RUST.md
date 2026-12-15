@@ -6,6 +6,7 @@ Use SideLab.exe with the arguments below. Paths to checked files, programs and d
 | --- | --- |
 | plan TARGET [ARGS], auto TARGET [ARGS] | Preview or execute routing. Use absolute paths. |
 | window CONFIG | Read a JSON request on stdin for a previously shared private window |
+| welcome | Open the home window with display options, demo and assistant setup |
 | tray, settings, mode [Auto/Second/Window/Compact/Headless] | Display preferences in work/display.json |
 | view dashboard, view dashboard-guest, view guest | Windows tasks, guest tasks or X11 screen |
 | demo [seconds] | Exercise the panel in 0–300 seconds, default 120 |

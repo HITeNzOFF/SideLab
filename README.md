@@ -1,25 +1,60 @@
-# SideLab
+# <img src="assets/sidelab.svg" width="36" alt=""> SideLab
 
-**Run a task on Windows, follow it on another display, and keep working in your current window.**
+**Follow a Windows task while you keep working.** See progress, elapsed time and the result on a second screen or in a small window. Give your AI assistant access to project checks only when you choose.
 
-SideLab is a Rust toolkit for developers and AI assistants. It can monitor a build, check project files, summarize a log, or inspect a specific application window. Start with the Windows executable. Add an MCP client for assistant access or a Debian guest for a separate graphical session.
+## [Download SideLab for Windows x64](https://github.com/HITeNzOFF/SideLab/releases/latest/download/SideLab-Setup.exe)
 
-[Latest release](https://github.com/HITeNzOFF/SideLab/releases/latest) · [CLI reference](RUST.md) · [MCP setup](bridge/README.md) · [Debian setup](outputs/lab/guest.md)
+[Portable ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v0.5.0/SideLab-0.5.0-windows-x64.zip) · [Release notes and checksums](https://github.com/HITeNzOFF/SideLab/releases/latest) · [CLI reference](RUST.md) · [MCP guide](bridge/README.md)
 
-## A first run in 30 seconds
+### Try it in three steps
 
-1. Extract the **Windows x64** archive from [Releases](https://github.com/HITeNzOFF/SideLab/releases). Keep `SideLab.exe` and `SideLabUI.exe` together in a writable folder such as `%USERPROFILE%\SideLab`.
-2. Open `SideLabUI.exe`. Right-click the tray icon and select **Windows tasks**.
-3. Open Command Prompt in the extracted folder and run the following commands.
+1. **Run SideLab-Setup.exe** and choose English or Russian. It installs for your Windows account and adds a Start menu shortcut. The installer is unsigned. If Windows shows an unknown publisher, verify the release and checksum before proceeding.
+2. **Open SideLab** from Start. Leave **Auto** selected for a second monitor or a compact window on one display.
+3. **Select Run demo.** Watch 24 local checks finish in 15 seconds. No terminal, administrator account, virtual machine or AI subscription is needed for the demo.
 
-```bat
-SideLab.exe demo 10
-SideLab.exe report
-```
+![SideLab showing progress during a real local test, task history and system usage](assets/demo.gif)
 
-The dashboard should show 24 checks over ten seconds, ending with **Completed**. The report should contain `"output":24` and `"exit":0`. The demo tests hashing, text encoding, JSON, compression and Base64 locally. It needs no VM, AI account or administrator privileges.
+*Recording played at twice normal speed. The graphs show total system usage.*
 
-## Automatic routing in 0.4.0
+**Using the ZIP?** Extract the whole folder to a writable location and open **SideLabUI.exe**. Keep the two executables together. The tray menu can reopen the main window after you close it.
+
+## Connect an assistant (optional)
+
+Select a client and choose one project folder. **Connect** shows the folder and the exact client settings file before writing. After saving, reload the client and ask it to **“Use SideLab to check the project alias and summarize any failures.”**
+
+![SideLab start screen with display options, demo and optional assistant setup](assets/welcome.png)
+
+| Client | Setup |
+| --- | --- |
+| Codex desktop and CLI | Connect using the Codex configuration folder |
+| Claude Desktop, Cursor, VS Code | Connect using the default settings folder and plain JSON |
+| Claude Code | Copy the registration command, review it and run it in PowerShell |
+| Other MCP clients with stdio | Copy the server configuration and adapt it to the client |
+
+Open your client once to create its settings folder. If **Connect** stays disabled, use **Copy config**. Finding a folder does not confirm that the client has loaded the server. SideLab backs up an existing file beside it before saving. Existing SideLab entries are kept. For custom paths, comments in JSON, logs and window permissions, see the [MCP guide](bridge/README.md).
+
+## What can I do next?
+
+- **Watch a real command.** Run a build or test suite through [watch](#follow-a-real-build). The monitor keeps timestamps, line counts and the exit result. Raw output stays out of the dashboard.
+- **Check a folder.** Validate supported files and compare results with the previous run. A project check does not run your code.
+- **Use a separate desktop.** Launch a supported Windows tool on a private desktop or set up an [optional Debian guest](outputs/lab/guest.md). Some programs reuse an existing window or open dialogs on your main desktop.
+
+## Common questions
+
+**Do I need a second display?** No. Choose Compact or Window. Headless keeps reports without opening a monitor.
+
+**Do I need an AI account?** No. The monitor, demo and command-line tools work independently. An assistant may send tool results to its model provider.
+
+**Where are my settings?** The installer uses `%LOCALAPPDATA%\Programs\SideLab`. Settings, history and project definitions live in the adjacent `work` folder. Portable installations use their own folder. Close other copies before switching installations.
+
+**How do I update or remove SideLab?** Select **Check updates** to contact GitHub. Close the home window, viewer, tray and active SideLab MCP sessions before running the new installer or uninstalling from Windows Settings → Apps. Uninstall keeps `work`, client entries and backups. Remove the `sidelab` entry in your client to disconnect. Protect backups like the original settings.
+
+## Command-line guide
+
+Examples below run in Command Prompt from the installation directory. The remaining sections are optional.
+
+### Automatic routing
+
 
 Preview an approved target with `plan`. Replace `plan` with `auto` to execute it. The preview reads local metadata without launching the target or connecting to a VM.
 
@@ -52,9 +87,9 @@ Run `watch` from the directory where you normally run the command. This example 
 
 ```bat
 cd /d C:\Projects\Example
-"%USERPROFILE%\SideLab\SideLab.exe" watch "Unit tests" cargo test
+"%LOCALAPPDATA%\Programs\SideLab\SideLab.exe" watch "Unit tests" cargo test
 echo Exit code %ERRORLEVEL%
-"%USERPROFILE%\SideLab\SideLab.exe" history
+"%LOCALAPPDATA%\Programs\SideLab\SideLab.exe" history
 ```
 
 SideLab captures stdout and stderr, counts output lines and returns the child process's exit code. The task log keeps timestamps, output counts and the exit result. Command output stays private. Configure your build tool to write a log if you need the full output later. The built-in demo groups 24 checks by operation and shows a percentage. Commands with an unknown duration show activity and elapsed time instead.
@@ -62,7 +97,7 @@ SideLab captures stdout and stderr, counts output lines and returns the child pr
 On wide displays, the monitor shows four recent tasks and the last 60 CPU and memory samples from the system running the task. These are system-wide readings. Compact mode prioritizes the current task and its latest events.
 
 ```bat
-"%USERPROFILE%\SideLab\SideLab.exe" log C:\Logs\build.log
+"%LOCALAPPDATA%\Programs\SideLab\SideLab.exe" log C:\Logs\build.log
 ```
 
 Log summaries count lines matching error and warning patterns, including common diagnostics in English and Russian. Review the underlying log before deciding what failed. The latest report is in `work/current.json`. SideLab keeps up to 20 recent reports in `work/history`. Use one monitored job at a time per installation.
@@ -81,7 +116,7 @@ Open **Settings** from the tray. Click a setting or use the arrow keys, then sel
 
 The frame interval ranges from 1 to 5 seconds. A longer interval reduces capture frequency. Reopen the viewer to apply a new interval. Settings are saved in `work/display.json`. The VM idle timeout ranges from 1 to 120 minutes and defaults to 5 minutes.
 
-## Connect an assistant
+## Manual assistant setup
 
 SideLab provides a local MCP server over standard input and output. A client with stdio MCP support can call the configured tools without a desktop-control extension. Start with a single project and an optional log. Use absolute local paths and keep the configuration outside your repository.
 
@@ -143,7 +178,7 @@ Choose **Debian tasks** for a report or **Debian desktop** for the graphical ses
 
 ## Upgrade and build
 
-Back up `work` and your MCP configuration. Close the tray and viewer before replacing both Windows executables. Update the optional guest separately. For installations predating 0.3.0, replace script-based shortcuts with `SideLabUI.exe tray` and `SideLabUI.exe settings`. The Rust release requires neither PowerShell nor Python.
+Back up `work` and your MCP configuration. Close the tray and viewer before replacing both Windows executables. Update the optional guest separately. For installations predating 0.3.0, replace script-based shortcuts with `SideLabUI.exe tray` and `SideLabUI.exe settings`. The Rust release requires neither PowerShell nor Python. To build the optional installer, run makensis /INPUTCHARSET UTF8 installer.nsi with NSIS 3 after building the release binaries.
 
 Build on Windows x64 with stable Rust, the MSVC toolchain and the Windows SDK.
 

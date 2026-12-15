@@ -1,6 +1,7 @@
 mod check_path;
 mod dashboard;
 mod formats;
+mod integrations;
 mod jobs;
 mod mcp;
 mod route;
@@ -11,6 +12,7 @@ mod transfer;
 mod tray;
 mod view;
 mod vm;
+mod welcome;
 mod window;
 use serde_json::{Value, json};
 use std::{
@@ -88,7 +90,7 @@ fn main() -> Result<()> {
         }
         Ok(dir)
     };
-    let usage = "Use plan TARGET [ARGS] | auto TARGET [ARGS] | demo [SECONDS] | watch LABEL EXE [ARG...] | history | report | view dashboard | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|vscode] | mcp CONFIG";
+    let usage = "Use welcome | plan TARGET [ARGS] | auto TARGET [ARGS] | demo [SECONDS] | watch LABEL EXE [ARG...] | history | report | view dashboard | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|claude-code|cursor|vscode] | mcp CONFIG";
     match args.first().map(String::as_str) {
         Some("view" | "view-check") => {
             view::run(file.clone(), &args[1..], args[0] == "view-check", vm_dir()?)?
@@ -214,7 +216,9 @@ fn main() -> Result<()> {
             println!("{}", settings(&file)?)
         }
         Some("settings" | "settings-check") => settings_ui::run(file, args[0] == "settings-check")?,
-        Some("tray") | None => tray::run(file)?,
+        Some("tray") => tray::run(file)?,
+        Some("welcome-check") => welcome::run(file, true)?,
+        Some("welcome") | None => welcome::run(file, false)?,
         _ => return Err(usage.into()),
     }
     Ok(())

@@ -361,7 +361,7 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
     result
 }
 use crate::dashboard::{self, Style, Surface};
-struct Canvas(HDC);
+pub(crate) struct Canvas(pub HDC);
 fn rgb(c: u32) -> u32 {
     c.swap_bytes() >> 8
 }

@@ -39,20 +39,20 @@ pub fn run(a: &[String]) -> Result<()> {
             scan::local(&p)?;
             mcp::validate(&read(&p)?)?;
             let exe = env::current_exe()?;
-            let server = json!({"command":exe,"args":["mcp",p]});
-            let out = match a.get(2).map(String::as_str).unwrap_or("json") {
-                "json" | "claude" => json!({"mcpServers":{"sidelab":server}}),
-                "vscode" => json!({"servers":{"sidelab":server}}),
-                "codex" => {
-                    println!(
-                        "[mcp_servers.sidelab]\ncommand = {}\nargs = {}",
-                        server["command"], server["args"]
+
+            let id = match a.get(2).map(String::as_str).unwrap_or("json") {
+                "codex" => 0,
+                "json" | "claude" => 1,
+                "cursor" => 2,
+                "vscode" => 3,
+                "claude-code" => 4,
+                _ => {
+                    return Err(
+                        "Expected json, claude, codex, cursor, vscode or claude-code".into(),
                     );
-                    return Ok(());
                 }
-                _ => return Err("Expected json, claude, vscode or codex".into()),
             };
-            println!("{}", serde_json::to_string_pretty(&out)?);
+            println!("{}", integrations::fragment(id, &exe, &p)?);
         }
         "share"
             if a.len() >= 3

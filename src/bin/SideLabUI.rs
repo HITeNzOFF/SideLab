@@ -3,9 +3,16 @@ use std::{env, os::windows::process::CommandExt, process::Command};
 fn start() -> std::io::Result<()> {
     let action = match env::args().nth(1).as_deref() {
         Some("settings") => "settings",
-        _ => "tray",
+        Some("tray") => "tray",
+        _ => "welcome",
     };
-    Command::new(env::current_exe()?.with_file_name("SideLab.exe"))
+    let exe = env::current_exe()?.with_file_name("SideLab.exe");
+    if !exe.is_file() {
+        return Err(std::io::Error::other(
+            "Extract the entire SideLab folder before opening SideLabUI.exe.",
+        ));
+    }
+    Command::new(exe)
         .arg(action)
         .creation_flags(0x08000000)
         .spawn()?;

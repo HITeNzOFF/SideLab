@@ -51,6 +51,7 @@ pub fn menu(hwnd: HWND, viewer: bool) -> Result<()> {
             );
         }
         AppendMenuW(popup, MF_SEPARATOR, 0, null());
+        AppendMenuW(popup, MF_STRING, 105, wide("Open SideLab…").as_ptr());
         AppendMenuW(popup, MF_STRING, 104, wide("Settings…").as_ptr());
         if !viewer {
             AppendMenuW(popup, MF_STRING, 101, wide("Windows tasks").as_ptr());
@@ -85,10 +86,10 @@ pub fn menu(hwnd: HWND, viewer: bool) -> Result<()> {
         PostMessageW(hwnd, WM_NULL, 0, 0);
         if cmd == 100 {
             DestroyWindow(hwnd);
-        } else if cmd == 104 {
+        } else if cmd == 104 || cmd == 105 {
             use std::os::windows::process::CommandExt;
             std::process::Command::new(std::env::current_exe()?)
-                .arg("settings")
+                .arg(if cmd == 105 { "welcome" } else { "settings" })
                 .creation_flags(0x08000000)
                 .spawn()?;
         } else if !viewer && (101..=103).contains(&cmd) {

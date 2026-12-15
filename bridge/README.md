@@ -1,5 +1,20 @@
 # MCP over stdio
 
+For a single folder, open SideLab, select a client and choose a project. The project is registered as `project` with automatic file detection. Check summaries are enabled. Details, logs, screenshots and control of windows are disabled by default.
+
+| Client | Settings used by Connect |
+| --- | --- |
+| Codex | `%CODEX_HOME%\config.toml` or `%USERPROFILE%\.codex\config.toml` |
+| Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` |
+| Cursor | `%USERPROFILE%\.cursor\mcp.json` |
+| VS Code | `%APPDATA%\Code\User\mcp.json` for the default profile |
+
+Connect asks for confirmation, saves a local `sidelab-*.bak` when a settings file exists, then adds a new server. It refuses to overwrite an existing SideLab entry. JSON files must use standard JSON and will be reformatted. Close other settings editors first. For Claude Code, use Copy command and review it in PowerShell. Use Copy config for other profiles or manual setup.
+
+Reload the client, approve the local server if prompted and ask for `list_targets`. The response should include `project`. To disconnect, remove the SideLab server from the client and reload it. Avoid restoring an entire backup over subsequent edits.
+
+## Manual setup
+
 Run from the extracted directory. Choose a new configuration file outside the repository.
 
 ```text
