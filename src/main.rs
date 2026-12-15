@@ -3,6 +3,7 @@ mod dashboard;
 mod formats;
 mod integrations;
 mod jobs;
+mod limits;
 mod mcp;
 mod route;
 mod scan;
@@ -33,12 +34,14 @@ fn read(path: &Path) -> Result<Value> {
     )?)
 }
 fn settings(path: &Path) -> Result<Value> {
-    let mut d = json!({"mode":"Auto","idleMinutes":5,"frameSeconds":1});
+    let mut d = json!({"mode":"Auto","idleMinutes":5,"frameSeconds":1,"cpuPercent":0,"memoryMiB":0,"closeMinutes":5});
     if path.try_exists()? {
         for (k, v) in read(path)?.as_object().ok_or("Bad settings")? {
             let valid = match k.as_str() {
                 "mode" => tray::MODES.contains(&v.as_str().unwrap_or_default()),
                 "idleMinutes" => (1..=120).contains(&v.as_u64().unwrap_or(0)),
+                "cpuPercent" | "memoryMiB" => v.is_u64(),
+                "closeMinutes" => v.as_u64().is_some_and(|n| n <= 120),
                 "frameSeconds" => (1..=5).contains(&v.as_u64().unwrap_or(0)),
                 _ => false,
             };
@@ -47,6 +50,12 @@ fn settings(path: &Path) -> Result<Value> {
             }
             d[k] = v.clone()
         }
+    }
+    if !limits::valid(
+        d["cpuPercent"].as_u64().unwrap(),
+        d["memoryMiB"].as_u64().unwrap(),
+    ) {
+        return Err("CPU must be 0–100 percent, memory 128–1048576 MiB or 0 for no limit".into());
     }
     Ok(d)
 }
@@ -85,7 +94,7 @@ fn main() -> Result<()> {
         .join("work/display.json");
     let live = live && settings(&file)?["mode"] != "Headless";
     if live && args[0] != "start" {
-        view::launch(&["dashboard".into()])?;
+        view::launch(&["dashboard".into(), "--auto-close".into()])?;
     }
     let vm_dir = || -> Result<PathBuf> {
         let pointer = file.with_file_name("vm-root.txt");
@@ -99,7 +108,7 @@ fn main() -> Result<()> {
         }
         Ok(dir)
     };
-    let usage = "Use welcome | plan TARGET [ARGS] | auto [--live] TARGET [ARGS] | queue DIR [DIR...] | demo [SECONDS] | watch LABEL EXE [ARG...] | history [--brief] | report [--brief] | live CONFIG [SECONDS] | view dashboard | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|claude-code|cursor|vscode] | mcp CONFIG";
+    let usage = "Use welcome | plan TARGET [ARGS] | auto [--live] TARGET [ARGS] | queue DIR [DIR...] | demo [SECONDS] | limits [CPU_PERCENT MEMORY_MIB] | watch LABEL EXE [ARG...] | history [--brief] | report [--brief] | live CONFIG [SECONDS] | view dashboard [--auto-close] | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|claude-code|cursor|vscode] | mcp CONFIG";
     match args.first().map(String::as_str) {
         Some("live" | "live-check") if (2..=3).contains(&args.len()) => {
             let view_args = view::shared(
@@ -148,7 +157,7 @@ fn main() -> Result<()> {
                     )
                 );
             } else {
-                println!("{}", format(read(&file.with_file_name("current.json"))?));
+                println!("{}", format(jobs::current(file.parent().unwrap())?));
             }
         }
         Some("vm-guard") if args.len() == 2 => vm::guard(&vm_dir()?, args[1].parse()?)?,
@@ -273,6 +282,18 @@ fn main() -> Result<()> {
         ),
         Some("init" | "compare" | "connect" | "share") => setup::run(&args)?,
         Some("mcp") if args.len() == 2 => mcp::serve(read(Path::new(&args[1]))?)?,
+        Some("limits") if matches!(args.len(), 1 | 3) => {
+            let mut cfg = settings(&file)?;
+            if args.len() == 3 {
+                cfg["cpuPercent"] = json!(args[1].parse::<u64>()?);
+                cfg["memoryMiB"] = json!(args[2].parse::<u64>()?);
+                persist(&file, &cfg)?;
+            }
+            println!(
+                "{}",
+                json!({"cpuPercent":cfg["cpuPercent"],"memoryMiB":cfg["memoryMiB"]})
+            );
+        }
         Some("mode") if args.len() <= 2 => {
             if let Some(mode) = args.get(1) {
                 save(&file, "mode", json!(mode))?

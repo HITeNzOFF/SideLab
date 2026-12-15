@@ -546,7 +546,11 @@ impl Home {
             }
             11 | 12 | 23 => {
                 if self.mode != 4 {
-                    launch(&["view", "dashboard"])?;
+                    launch(if id == 11 {
+                        &["view", "dashboard"]
+                    } else {
+                        &["view", "dashboard", "--auto-close"]
+                    })?;
                 }
                 if id == 23 {
                     let paths = self

@@ -27,6 +27,61 @@ static MODE: Mutex<String> = Mutex::new(String::new());
 static HISTORY: Mutex<Option<(Vec<serde_json::Value>, usize)>> = Mutex::new(None);
 static LOCAL: OnceLock<bool> = OnceLock::new();
 
+// A manually opened dashboard stays pinned. Only task-launched monitors expire.
+#[derive(Default)]
+struct Idle {
+    since: Option<std::time::Instant>,
+    last: Option<f64>,
+}
+impl Idle {
+    fn expired(
+        &mut self,
+        now: std::time::Instant,
+        minutes: u64,
+        report: &serde_json::Value,
+        reading: bool,
+    ) -> bool {
+        let start = report["start"].as_f64();
+        if self.last != start {
+            self.since = None;
+            self.last = start;
+        }
+        if reading
+            || matches!(report["status"].as_str(), Some("running" | "paused"))
+            || minutes == 0
+        {
+            self.since = None;
+            return false;
+        }
+        let since = *self.since.get_or_insert(now);
+        now.duration_since(since) >= Duration::from_secs(minutes * 60)
+    }
+}
+static IDLE: Mutex<Option<Idle>> = Mutex::new(None);
+const REOPEN: u32 = WM_APP + 1;
+
+#[test]
+fn idle_deadline() {
+    let mut timer = Idle::default();
+    let mut report = serde_json::json!({"status":"ok","start":1});
+    let now = std::time::Instant::now();
+    let mut expired = |t, r: &serde_json::Value, reading| {
+        timer.expired(now + Duration::from_secs(t), 1, r, reading)
+    };
+    assert!(!expired(0, &report, false));
+    assert!(expired(60, &report, false));
+    report["status"] = serde_json::json!("paused");
+    assert!(!expired(120, &report, false));
+    report["status"] = serde_json::json!("running");
+    assert!(!expired(300, &report, false));
+    report["status"] = serde_json::json!("ok");
+    report["start"] = serde_json::json!(2);
+    assert!(!expired(360, &report, false));
+    assert!(!expired(420, &report, true));
+    assert!(!expired(480, &report, false));
+    assert!(expired(540, &report, false));
+}
+
 fn navigate(h: HWND, key: usize) {
     if LOCAL.get() != Some(&true) {
         return;
@@ -110,6 +165,23 @@ unsafe extern "system" fn monitor(h: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) 
 fn layout(h: HWND, force: bool) -> Result<()> {
     let config = settings(CONFIG.get().unwrap())?;
     let mode = config["mode"].as_str().unwrap();
+    if let Some(timer) = IDLE.lock().unwrap().as_mut() {
+        let reading = HISTORY.lock().unwrap().is_some();
+        let image = IMAGE.lock().unwrap();
+        if let Some(report) = image.as_ref().and_then(|f| f.report.as_ref())
+            && timer.expired(
+                std::time::Instant::now(),
+                config["closeMinutes"].as_u64().unwrap(),
+                report,
+                reading,
+            )
+        {
+            unsafe {
+                PostMessageW(h, WM_CLOSE, 0, 0);
+            }
+            return Ok(());
+        }
+    }
     let mut prev = MODE.lock().unwrap();
     if !force && *prev == mode {
         return Ok(());
@@ -193,6 +265,15 @@ fn layout(h: HWND, force: bool) -> Result<()> {
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match msg {
+            REOPEN => {
+                let mut idle = IDLE.lock().unwrap();
+                if w == 0 {
+                    *idle = None;
+                } else if let Some(timer) = idle.as_mut() {
+                    *timer = Idle::default();
+                }
+                0
+            }
             WM_TIMER | WM_DISPLAYCHANGE => {
                 let _ = layout(h, msg == WM_DISPLAYCHANGE);
                 0
@@ -296,11 +377,7 @@ fn frame(input: &mut impl BufRead, dashboard: bool) -> Result<Frame> {
     }
     let bytes = base64::engine::general_purpose::STANDARD.decode(line)?;
     if dashboard {
-        let mut report: serde_json::Value =
-            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
-        if LOCAL.get() == Some(&true) && report.is_object() {
-            report["local"] = serde_json::json!(true);
-        }
+        let report = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
         return Ok(Frame {
             i: Default::default(),
             pixels: vec![],
@@ -353,6 +430,11 @@ pub fn arguments(d: &serde_json::Value, seconds: u64) -> Vec<String> {
 
 pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Result<()> {
     let cfg = settings(&file)?;
+    let automatic = args == ["dashboard", "--auto-close"];
+    let args = if automatic { &args[..1] } else { args };
+    if automatic {
+        *IDLE.lock().unwrap() = Some(Idle::default());
+    }
     let _ = LOCAL.set(args == ["dashboard"]);
     if cfg["mode"] == "Headless" && !test {
         return Ok(());
@@ -363,6 +445,9 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
         unsafe {
             let prev = FindWindowW(class.as_ptr(), null());
             if !prev.is_null() {
+                if args == ["dashboard"] {
+                    PostMessageW(prev, REOPEN, automatic as usize, 0);
+                }
                 if IsIconic(prev) != 0 {
                     ShowWindowAsync(prev, SW_SHOWNOACTIVATE);
                 }
@@ -382,35 +467,33 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
     let delay = cfg["frameSeconds"].as_u64().unwrap();
 
     let dashboard = args == ["dashboard"] || args == ["dashboard-guest"];
-    let mut cmd = if dashboard {
-        if args == ["dashboard-guest"] {
-            let (lease, mut ssh) = vm::connect(&vm_dir)?;
-            drop(lease);
-            ssh.arg("cd ~/.local/lab && { ./sidelab-guest report-stream 2>/dev/null || while :; do if test -s current.json; then base64 -w0 current.json; fi; echo; sleep 1; done; }");
-            ssh
-        } else {
-            let mut c = Command::new(std::env::current_exe()?);
-            c.arg("report-stream");
-            c
-        }
+    let cmd = if args == ["dashboard"] {
+        None
+    } else if args == ["dashboard-guest"] {
+        let (lease, mut ssh) = vm::connect(&vm_dir)?;
+        drop(lease);
+        ssh.arg("cd ~/.local/lab && { ./sidelab-guest report-stream 2>/dev/null || while :; do if test -s current.json; then base64 -w0 current.json; fi; echo; sleep 1; done; }");
+        Some(ssh)
     } else if args == ["guest"] {
         let (lease, mut ssh) = vm::connect(&vm_dir)?;
         drop(lease);
         ssh.arg(format!("export DISPLAY=:0 XAUTHORITY=/home/lab/.Xauthority; while :; do scrot --format png -o - | base64 -w0 || break; echo; sleep {delay}; done"));
-        ssh
+        Some(ssh)
     } else if args.len() == 5 {
         let mut c = Command::new(std::env::current_exe()?);
         c.arg("stream").args(args).arg(delay.to_string());
-        c
+        Some(c)
     } else {
         return Err("view guest | view DESKTOP PID HWND STARTED SECONDS".into());
     };
     let mut child = cmd
-        .creation_flags(0x08000000)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let mut reader = BufReader::new(child.stdout.take().unwrap());
+        .map(|mut c| {
+            c.creation_flags(0x08000000)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .spawn()
+        })
+        .transpose()?;
     let result = (|| -> Result<()> {
         CONFIG.set(file.clone()).unwrap();
         tray::FILE.set(file.clone()).unwrap();
@@ -458,13 +541,36 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
             DwmSetWindowAttribute(h, 20, (&dark as *const i32).cast(), 4);
             layout(h, true)?;
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
-            std::thread::spawn(move || {
-                while let Ok(f) = frame(&mut reader, dashboard) {
-                    if tx.send(f).is_err() {
-                        break;
+            if let Some(process) = child.as_mut() {
+                let mut reader = BufReader::new(process.stdout.take().unwrap());
+                std::thread::spawn(move || {
+                    while let Ok(f) = frame(&mut reader, dashboard) {
+                        if tx.send(f).is_err() {
+                            break;
+                        }
                     }
-                }
-            });
+                });
+            } else {
+                let dir = file.parent().unwrap().to_owned();
+                std::thread::spawn(move || {
+                    let mut monitor = dashboard::Monitor::default();
+                    loop {
+                        let mut report = monitor.sample(&dir);
+                        report["local"] = serde_json::json!(true);
+                        if tx
+                            .send(Frame {
+                                report: Some(report),
+                                i: Default::default(),
+                                pixels: vec![],
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                });
+            }
             let next = || -> Result<()> {
                 let f = rx.recv_timeout(Duration::from_secs(12))?;
                 *IMAGE.lock().unwrap() = Some(f);
@@ -507,8 +613,10 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
         }
         Ok(())
     })();
-    let _ = child.kill();
-    let _ = child.wait();
+    if let Some(mut child) = child {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
     result
 }
 use crate::dashboard::{self, Style, Surface};

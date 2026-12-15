@@ -272,7 +272,7 @@ fn main() -> Result<()> {
         Some("watch") => std::process::exit(jobs::watch(&dir, &a[1..])?),
         Some("report-stream") => dashboard::stream(&dir)?,
         Some("history") => println!("{}", json!(jobs::history(&dir)?)),
-        Some("report") => println!("{}", fs::read_to_string(dir.join("current.json"))?),
+        Some("report") => println!("{}", jobs::current(&dir)?),
         Some("window") => window(&a[1..])?,
         Some("log") if a.len() == 2 => println!("{}", scan::log(a[1].as_ref(), 0)?),
         Some("check") if a.len() == 3 => {

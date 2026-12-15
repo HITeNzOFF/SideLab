@@ -8,7 +8,8 @@ Use SideLab.exe with the arguments below. Paths to checked files, programs and d
 | window CONFIG | Read a JSON request on stdin for a previously shared private window |
 | welcome | Open the home window with display options, demo and assistant setup |
 | tray, settings, mode [Auto/Second/Window/Compact/Headless] | Display preferences in work/display.json |
-| view dashboard, view dashboard-guest, view guest | Windows tasks, guest tasks or X11 screen |
+| limits [CPU_PERCENT MEMORY_MIB] | Show or save limits for new Windows commands |
+| view dashboard [--auto-close], view dashboard-guest, view guest | Windows tasks, guest tasks or X11 screen |
 | demo [seconds] | Exercise the panel in 0–300 seconds, default 120 |
 | watch LABEL EXE [ARG...] | Run an approved child and record progress |
 | report [--brief], history [--brief] | Latest report or up to 20 recent reports. Use --brief for counts and status. |
@@ -26,6 +27,12 @@ Use `auto DIR [PROFILE]` to scan or `auto FILE.log` for line counts. A local EXE
 Use `auto --live` for local projects or an executable. A single visible GUI window gets a two-minute preview. If the result says `select_window`, choose a window from that session. Never relaunch to retry a preview. Headless suppresses viewers. Use `auto DIR1 DIR2` for a queue of projects with automatic profiles.
 
 Select **Check folders** to run a local queue from the home window. Pause, resume and cancel apply between files. Closing the home window cancels its queue. Finished projects retain their results. Select **History** or press H in the Windows dashboard, browse with the arrow keys and press Esc to return. The resource graphs always show live system usage.
+
+Task monitors opened by **Check folders**, the home demo or `auto --live` for local checks and console commands close after five idle minutes. Change this in **Settings** or set `closeMinutes` to 0–120 in `work/display.json` (0 keeps the monitor open). Running and paused tasks and browsing history reset the timer. Use `view dashboard --auto-close` for the same behavior or `view dashboard` to keep the window open.
+
+`limits 25 2048` caps new Windows commands at 25% CPU and 2048 MiB of committed memory across the command and its descendants. Use 1–100 for CPU and 128–1048576 MiB for memory. Zero disables either cap. Both default to zero. A low memory cap can cause allocations or entire builds to fail. If Windows cannot apply the requested limits, the command does not run. Limits apply to `watch`, console commands routed through `auto` and the demo. They exclude the monitor, private GUI launches, file checks and the guest.
+
+If a task loses its monitoring process, the next report, dashboard refresh or task marks the old report `stopped` with code `interrupted`. Its last progress remains available. The original command may still be running. Verify its result before retrying. SideLab never replays it automatically.
 
 For watched commands, `outputBytes` counts combined stdout and stderr. `summaryBytes` counts the UTF-8 reply including its newline. MCP project summaries measure text payload bytes only. Token counts depend on the client and model.
 

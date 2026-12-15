@@ -18,6 +18,29 @@ fn label(v: &Value, id: i32) -> String {
         ),
         11 => format!("Frame interval     ·     {} s", v["frameSeconds"]),
         12 => format!("Save VM after {} min of inactivity", v["idleMinutes"]),
+        13 => format!(
+            "CPU limit     ·     {}",
+            if v["cpuPercent"] == 0 {
+                "Off".into()
+            } else {
+                format!("{}%", v["cpuPercent"])
+            }
+        ),
+        14 => format!(
+            "Memory limit     ·     {}",
+            if v["memoryMiB"] == 0 {
+                "Off".into()
+            } else {
+                format!("{} MiB", v["memoryMiB"])
+            }
+        ),
+        15 => {
+            if v["closeMinutes"] == 0 {
+                "Keep task monitor open".into()
+            } else {
+                format!("Close task monitor after {} min idle", v["closeMinutes"])
+            }
+        }
         1 => "Save".into(),
         _ => "Cancel".into(),
     }
@@ -26,6 +49,23 @@ fn change(v: &mut Value, id: i32, delta: i64) {
     if id == 10 {
         let i = MODES.iter().position(|&s| v["mode"] == s).unwrap();
         v["mode"] = json!(MODES[(i as i64 + delta).rem_euclid(5) as usize]);
+    } else if id >= 13 {
+        let (key, values): (&str, &[u64]) = match id {
+            13 => ("cpuPercent", &[0, 10, 25, 50, 75]),
+            14 => ("memoryMiB", &[0, 256, 512, 1024, 2048, 4096, 8192, 16384]),
+            _ => ("closeMinutes", &[0, 1, 2, 5, 10, 15, 30, 60, 120]),
+        };
+        let n = v[key].as_u64().unwrap();
+        let next = if delta > 0 {
+            values.iter().find(|&&x| x > n).unwrap_or(&values[0])
+        } else {
+            values
+                .iter()
+                .rev()
+                .find(|&&x| x < n)
+                .unwrap_or(values.last().unwrap())
+        };
+        v[key] = json!(next);
     } else {
         let (k, max) = if id == 11 {
             ("frameSeconds", 5)
@@ -94,7 +134,7 @@ unsafe extern "system" fn callback(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                     2 => {
                         DestroyWindow(h);
                     }
-                    10..=12 => {
+                    10..=15 => {
                         change(v, id, if w >> 16 == 1 { -1 } else { 1 });
                         let b = GetDlgItem(h, id);
                         SetWindowTextW(b, wide(&label(v, id)).as_ptr());
@@ -147,7 +187,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             444,
-            356,
+            550,
             null_mut(),
             null_mut(),
             instance,
@@ -179,13 +219,22 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             (10, 18, 56, 392),
             (11, 18, 112, 392),
             (12, 18, 168, 392),
-            (2, 18, 242, 184),
-            (1, 214, 242, 196),
+            (15, 18, 224, 392),
+            (3, 18, 286, 392),
+            (13, 18, 318, 392),
+            (14, 18, 374, 392),
+            (2, 18, 444, 184),
+            (1, 214, 444, 196),
         ] {
-            let (class, title, style) = if id == 0 {
+            let (class, title, style) = if matches!(id, 0 | 3) {
                 (
                     "STATIC",
-                    "Click or use ← and → to change a setting".into(),
+                    if id == 0 {
+                        "Click or use ← and → to change a setting"
+                    } else {
+                        "Limits for new Windows commands"
+                    }
+                    .into(),
                     0,
                 )
             } else {
@@ -199,7 +248,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
                 x,
                 y,
                 width,
-                46,
+                if class == "STATIC" { 26 } else { 46 },
                 h,
                 id as _,
                 instance,
@@ -211,8 +260,11 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             SendMessageW(b, WM_SETFONT, font as _, 1);
         }
         if test {
+            v["cpuPercent"] = json!(0);
+            v["memoryMiB"] = json!(0);
+            v["closeMinutes"] = json!(5);
             let before = v.clone();
-            for id in 10..=12 {
+            for id in 10..=15 {
                 SendMessageW(h, WM_COMMAND, id, 0);
                 assert_ne!(before, v);
                 SendMessageW(h, WM_COMMAND, id + 65536, 0);
@@ -224,7 +276,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             let mut m = MSG::default();
             while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
                 let id = GetDlgCtrlID(m.hwnd);
-                if m.message == WM_KEYDOWN && (10..=12).contains(&id) && matches!(m.wParam, 37 | 39)
+                if m.message == WM_KEYDOWN && (10..=15).contains(&id) && matches!(m.wParam, 37 | 39)
                 {
                     SendMessageW(
                         h,

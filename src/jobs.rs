@@ -14,12 +14,39 @@ pub fn now() -> f64 {
 }
 fn write(dir: &Path, s: &mut Value) -> Result<()> {
     s["end"] = json!(now());
+    store_report(dir, s)
+}
+fn store_report(dir: &Path, s: &Value) -> Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(&mut tmp, &s)?;
+    serde_json::to_writer(&mut tmp, s)?;
     tmp.persist(dir.join("current.json"))?;
     Ok(())
 }
+fn active(s: &Value) -> bool {
+    matches!(s["status"].as_str(), Some("running" | "paused"))
+}
+
+fn report_file(path: &Path) -> Result<Value> {
+    let bytes = fs::read(path)?;
+    let v: Value = serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?;
+    if !v.is_object() {
+        return Err("Invalid task report".into());
+    }
+    Ok(v)
+}
+
+pub fn current(dir: &Path) -> Result<Value> {
+    let path = dir.join("current.json");
+    let s = report_file(&path)?;
+    // Every running task owns watch.lock, even when it produces no output.
+    if active(&s) && lock(dir).is_ok() {
+        return report_file(&path);
+    }
+    Ok(s)
+}
+
 pub fn history(dir: &Path) -> Result<Vec<Value>> {
+    let _ = current(dir);
     let mut files = vec![];
     if dir.join("history").exists() {
         for f in fs::read_dir(dir.join("history"))? {
@@ -38,18 +65,18 @@ pub fn history(dir: &Path) -> Result<Vec<Value>> {
     }
     files.sort();
     files.reverse();
-    files.truncate(20);
-    files
+    Ok(files
         .iter()
-        .map(|p| Ok(serde_json::from_slice(&fs::read(p)?)?))
-        .collect()
+        .filter_map(|p| report_file(p).ok())
+        .take(20)
+        .collect())
 }
 #[cfg(windows)]
 pub fn brief(mut report: Value) -> Value {
     if let Some(obj) = report.as_object_mut() {
         obj.retain(|k, v| match k.as_str() {
             "task" | "status" | "exit" | "code" | "output" | "outputBytes" | "summaryBytes"
-            | "total" => true,
+            | "total" | "limits" => true,
             "errors" | "skip" | "unsupported" | "changed" => v != 0,
             _ => false,
         });
@@ -154,26 +181,30 @@ fn run(dir: &Path, args: &[String], demo: bool) -> Result<i32> {
         return Err("Expected title and executable".into());
     }
     let _lock = lock(dir)?;
+    #[cfg(windows)]
+    let limits = crate::settings(&dir.join("display.json"))?;
     let mut s = json!({"project":"SideLab","profile":std::env::consts::OS,"task":title,"status":"running","start":now(),"pid":std::process::id(),"lines":[],"output":0,"errors":0,"skip":0,"changes":[],"issues":[]});
     if demo {
         s["total"] = json!(24);
     }
     event(&mut s, "info", "Task started");
+    #[cfg(windows)]
+    if let Some(label) = crate::limits::label(&limits) {
+        s["limits"] = json!(label);
+        event(&mut s, "info", &label);
+    }
     write(dir, &mut s)?;
     let mut run = || -> Result<i32> {
         let (reader, writer) = std::io::pipe()?;
         let mut cmd = Command::new(&args[1]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-        }
-        let mut child = cmd
-            .args(&args[2..])
+        cmd.args(&args[2..])
             .stdin(Stdio::null())
             .stdout(writer.try_clone()?)
-            .stderr(writer)
-            .spawn()?;
+            .stderr(writer);
+        #[cfg(windows)]
+        let mut child = crate::limits::spawn(&mut cmd, &limits)?;
+        #[cfg(unix)]
+        let mut child = cmd.spawn()?;
         drop(cmd);
         let mut last = Instant::now();
         let mut reader = BufReader::new(reader);
@@ -264,6 +295,30 @@ fn run(dir: &Path, args: &[String], demo: bool) -> Result<i32> {
     result
 }
 #[test]
+fn recover_only_abandoned_tasks() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    for state in ["running", "paused"] {
+        let held = lock(dir)?;
+        let mut s = json!({"status":state,"lines":[],"start":1797369283.0510585,"output":7});
+        write(dir, &mut s)?;
+        assert_eq!(current(dir)?, s);
+        drop(held);
+        let stopped = current(dir)?;
+        assert_eq!(stopped["status"], "stopped");
+        assert_eq!(stopped["code"], "interrupted");
+        assert_eq!(stopped["end"], s["end"]);
+        assert_eq!(stopped["output"], 7);
+        assert!(stopped.get("exit").is_none());
+        assert_eq!(stopped, current(dir)?);
+    }
+    fs::write(dir.join("current.json"), b"\xef\xbb\xbf{\"status\":\"ok\"}")?;
+    assert_eq!(current(dir)?["status"], "ok");
+    fs::write(dir.join("history/999999999999999999.json"), "{")?;
+    assert_eq!(history(dir)?.len(), 2);
+    Ok(())
+}
+#[test]
 fn monitor() -> Result<()> {
     let dir = tempfile::tempdir()?;
     #[cfg(windows)]
@@ -289,6 +344,25 @@ fn lock(dir: &Path) -> Result<fs::File> {
         .write(true)
         .open(dir.join("watch.lock"))?;
     lock.try_lock().map_err(|_| "Another task is active")?;
+    // Re-read under the same lock as the next writer. Never replay a command.
+    let path = dir.join("current.json");
+    if let Ok(mut s) = report_file(&path)
+        && active(&s)
+        && s["lines"].is_array()
+        && s["start"].is_number()
+    {
+        s["status"] = json!("stopped");
+        s["code"] = json!("interrupted");
+        let last = s["end"].as_f64().unwrap_or_else(now);
+        s["end"] = json!(last);
+        event(
+            &mut s,
+            "info",
+            "Monitoring interrupted. Check the result before retrying.",
+        );
+        store_report(dir, &s)?;
+        archive(dir, &s)?;
+    }
     Ok(lock)
 }
 fn archive(dir: &Path, s: &Value) -> Result<()> {

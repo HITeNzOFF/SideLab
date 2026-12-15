@@ -458,3 +458,42 @@ fn dashboard_demo() {
     );
     assert_eq!(rows[7][1], "ok");
 }
+
+#[test]
+fn command_limits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("SideLab.exe");
+    fs::copy(EXE, &exe).unwrap();
+    let run = |args: &[&str], code| {
+        let o = Command::new(&exe).args(args).output().unwrap();
+        assert_eq!(
+            o.status.code(),
+            Some(code),
+            "{args:?} {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let default = run(&["limits"], 0);
+    let saved = run(&["limits", "25", "512"], 0);
+    run(&["limits", "101", "512"], 1);
+    run(&["limits", "25", "127"], 1);
+    assert_eq!(run(&["limits"], 0), saved);
+    run(
+        &[
+            "watch",
+            "probe",
+            "cmd.exe",
+            "/d",
+            "/c",
+            "echo sample_private & exit /b 7",
+        ],
+        7,
+    );
+    let report = run(&["report"], 0);
+    assert!(!report.contains("sample_private"));
+    let v: Value = serde_json::from_str(&report).unwrap();
+    assert_eq!(v["exit"], 7);
+    assert!(v["limits"].as_str().unwrap().contains("25%"));
+    assert_eq!(run(&["limits", "0", "0"], 0), default);
+}

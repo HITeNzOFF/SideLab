@@ -37,9 +37,11 @@ Open your client once to create its settings folder. If **Connect** stays disabl
 
 Use the folder menu to replace or remove a folder, then select **Save folders**. Aliases follow the list order (`project`, `project2`, …), so review them after removing a folder. **Disconnect** removes the entire managed connection. Reload your client after changes. For custom paths, comments in JSON, logs and window permissions, see the [MCP guide](bridge/README.md).
 
-## Local development build (0.6.0-dev)
+## Local development build (0.7.0-dev)
 
 The download links above still point to the stable release. In the development build, **Check folders** runs selected folders locally without connecting an assistant. Use **Pause**, **Resume** or **Cancel** while the queue runs. In the monitor, select **History** or press H to browse previous tasks. **Live view** opens a private window configuration shared with image permission. See the [CLI reference](RUST.md) for automatic previews and compact reports.
+
+In **Settings**, you can cap CPU and memory for new Windows commands. Both limits start off. Task monitors close after five idle minutes by default. Open the monitor manually to keep it on screen. If monitoring stops unexpectedly, check the last report before running the command again.
 
 ## What can I do next?
 

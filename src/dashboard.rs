@@ -1,6 +1,8 @@
 use crate::{Result, jobs};
 use serde_json::{Value, json};
-use std::{fs, path::Path};
+#[cfg(unix)]
+use std::fs;
+use std::path::Path;
 
 #[cfg(windows)]
 fn usage() -> Option<(u64, u64, u64, u64)> {
@@ -71,11 +73,7 @@ pub struct Monitor {
 }
 impl Monitor {
     pub fn sample(&mut self, dir: &Path) -> Value {
-        let mut s = fs::read(dir.join("current.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .filter(Value::is_object)
-            .unwrap_or_else(|| json!({}));
+        let mut s = jobs::current(dir).unwrap_or_else(|_| json!({}));
         let start = s["start"].as_f64().unwrap_or_default();
         if self.last != Some(start) {
             self.recent = jobs::history(dir)
@@ -205,6 +203,7 @@ fn state(s: &Value) -> (&'static str, u32, u32) {
         Some("skip") => ("Skipped", 0xf4cb91, 0x382f25),
         Some("empty") => ("Empty", MUTED, RULE),
         Some("paused") => ("Paused", 0xf4cb91, 0x382f25),
+        Some("stopped") if s["code"] == "interrupted" => ("Interrupted", 0xf4cb91, 0x382f25),
         Some("stopped") => ("Stopped", MUTED, RULE),
         _ => ("Idle", MUTED, RULE),
     }
