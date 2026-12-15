@@ -160,6 +160,12 @@ fn isolated_window() {
     let cfg = cfg.to_str().unwrap();
     cli(&["init", cfg], "", true);
     cli(&["share", cfg, &d["Window"].to_string()], &session, true);
+    cli(
+        &["window", cfg],
+        r#"{"action":"shot","desktop":{"image":true}}"#,
+        false,
+    );
+    cli(&["window", cfg], r#"{"action":"windows"}"#, true);
     let saved: Value = serde_json::from_slice(&fs::read(cfg).unwrap()).unwrap();
     assert_eq!(saved["desktop"]["actions"], false);
     d["actions"] = json!(true);
@@ -173,6 +179,10 @@ fn isolated_window() {
             Value::Null
         }
     };
+    assert_eq!(
+        worker(json!({"action":"windows"}), true)[0]["ProcessId"],
+        d["ProcessId"]
+    );
     let t = worker(json!({"action":"tree"}), true);
     let id = &t["controls"]
         .as_array()
@@ -181,14 +191,84 @@ fn isolated_window() {
         .find(|x| x["Name"] == "Run test")
         .unwrap()["Control"];
     let step = json!({"action":"invoke","control":id,"name":"Run test","expect":"Passed"});
-    worker(json!({"action":"batch","steps":[step,{}]}), false);
-    assert_eq!(
-        worker(
-            json!({"action":"batch","steps":[step,{"action":"wait","name":"Passed"}]}),
-            true
-        )["verified"],
-        2
+    let rpc = |name: &str, args: Value| {
+        format!(
+            "{}\n",
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":name,"arguments":args}})
+        )
+    };
+    let init = format!(
+        "{}\n",
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize"})
     );
+    let run = |calls: String| {
+        let out = cli(&["mcp", cfg], &(init.clone() + &calls), true);
+        out.lines()
+            .skip(1)
+            .map(|s| serde_json::from_str::<Value>(s).unwrap()["result"].clone())
+            .collect::<Vec<_>>()
+    };
+    let request = rpc("window_controls", json!({"brief":true,"bytes":1024}));
+    let read = run(request.clone()
+        + &rpc("window_wait", json!({"name":"Ready","seconds":2}))
+        + &rpc("window_batch", json!({"steps":[step]}))
+        + &rpc("window_image", json!({})));
+    let body = |v: &Value| {
+        serde_json::from_str::<Value>(v["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    let rev = body(&read[0])["rev"].clone();
+    assert_eq!(body(&read[1])["found"], true);
+    assert_eq!(read[2]["isError"], true);
+    assert_eq!(read[3]["isError"], true);
+    cli(
+        &[
+            "share",
+            cfg,
+            &d["Window"].to_string(),
+            "--actions",
+            "--image",
+        ],
+        &session,
+        true,
+    );
+    let next = rpc("window_controls", json!({"since":rev,"bytes":1024}));
+    let replies = run(request
+        + &next
+        + &rpc("window_image", json!({"crop":[0,0,20,20]}))
+        + &rpc(
+            "window_batch",
+            json!({"steps":[{"action":"wait","name":"Ready"}]}),
+        ));
+    assert_eq!(
+        body(&replies[1])["unchanged"],
+        true,
+        "{} {} {}",
+        rev,
+        body(&replies[0]),
+        body(&replies[1])
+    );
+    assert_eq!(replies[2]["content"][0]["type"], "image");
+    assert_eq!(body(&replies[3])["verified"], 1);
+    println!(
+        "Control bytes: full {}, brief {}, unchanged {}",
+        t.to_string().len(),
+        body(&replies[0]).to_string().len(),
+        body(&replies[1]).to_string().len()
+    );
+    worker(json!({"action":"batch","steps":[step,{}]}), false);
+    let changed = run(rpc("window_controls", json!({"brief":true,"bytes":1024}))
+        + &rpc(
+            "window_batch",
+            json!({"steps":[step,{"action":"wait","name":"Passed"}]}),
+        )
+        + &next);
+    assert_eq!(body(&changed[1])["verified"], 2);
+    assert!(body(&changed[2]).to_string().contains("Passed"));
+    assert_eq!(
+        worker(json!({"action":"wait","name":"Ready","seconds":1}), true)["found"],
+        false
+    );
+    worker(json!({"action":"batch","steps":[step]}), false);
     assert_eq!(
         worker(json!({"action":"shot"}), true)["content"][0]["type"],
         "image"
@@ -197,4 +277,41 @@ fn isolated_window() {
     worker(json!({"action":"shot","crop":[0,0,9999,20]}), false);
     worker(json!({"action":"close","title":"Wrong"}), false);
     worker(json!({"action":"close","title":"Lab Test"}), true);
+}
+#[test]
+fn routing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = tmp.path();
+    fs::write(p.join("data.json"), "{}").unwrap();
+    let log = p.join("test.log");
+    fs::write(&log, "1 warning").unwrap();
+    // Cargo hard-links build outputs. Test the portable install layout.
+    let local = p.join("SideLab.exe");
+    let gui = p.join("SideLabUI.exe");
+    fs::copy(EXE, &local).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_SideLabUI"), &gui).unwrap();
+    for (path, engine, op) in [
+        (p.to_str().unwrap(), "local", "check"),
+        (log.to_str().unwrap(), "local", "log"),
+        (local.to_str().unwrap(), "local", "watch"),
+        (gui.to_str().unwrap(), "private", "start"),
+        ("guest:/bin/echo", "guest", "guest"),
+    ] {
+        let result: Value = serde_json::from_str(&cli(&["plan", path], "", true)).unwrap();
+        assert_eq!(result, json!({"engine":engine,"command":op}));
+    }
+    cli(&["auto", "guest:relative"], "", false);
+    cli(
+        &["auto", "guest:/bin/echo", "--check", "unknown"],
+        "",
+        false,
+    );
+    cli(&["auto", p.join("data.json").to_str().unwrap()], "", false);
+    assert!(cli(&["auto", log.to_str().unwrap()], "", true).contains("warningLines=1"));
+    let result = Command::new(&local)
+        .args(["auto", local.to_str().unwrap(), "mode"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    assert!(String::from_utf8_lossy(&result.stdout).contains("exit=0"));
 }

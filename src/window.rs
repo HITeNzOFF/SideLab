@@ -140,7 +140,9 @@ pub fn host(args: &[String]) -> Result<Value> {
         return Err("Expected window operation".into());
     }
     q["desktop"] = json!({"actions":true,"image":true});
-    q["seconds"] = Value::Null;
+    if q["action"] != "wait" {
+        q["seconds"] = Value::Null;
+    }
     operate(h, pid, &q)
 }
 pub fn worker(q: &Value) -> Result<Value> {
@@ -174,6 +176,10 @@ pub fn worker(q: &Value) -> Result<Value> {
             return Err("Session expired".into());
         }
     }
+    if q["action"] == "windows" {
+        confirm(h, pid)?;
+        return host(&[pid.to_string()]);
+    }
     operate(h, pid, q)
 }
 fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
@@ -205,6 +211,29 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
             }
             return shot(h, pid, &q["crop"]);
         }
+        if action == "wait" {
+            let name = q["name"].as_str().ok_or("Name")?;
+            if name.is_empty() || name.len() > 512 {
+                return Err("Name".into());
+            }
+            let seconds = q["seconds"].as_u64().unwrap_or(10);
+            if !(1..=600).contains(&seconds) {
+                return Err("Timeout".into());
+            }
+            let start = std::time::Instant::now();
+            loop {
+                let r = operate(h, pid, &json!({"action":"tree","exact":name}))?;
+                match r["controls"].as_array().ok_or("Controls")?.len() {
+                    1 => return Ok(json!({"found":true})),
+                    0 => (),
+                    _ => return Err("Ambiguous".into()),
+                }
+                if start.elapsed().as_secs() >= seconds {
+                    return Ok(json!({"found":false}));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+        }
         if action != "tree" && d["actions"] != true {
             return Err("Read only".into());
         }
@@ -220,13 +249,17 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
             PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0))?;
             return Ok(json!({"requested":true}));
         }
-        CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+        static COM: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*COM.get_or_init(|| CoInitializeEx(None, COINIT_MULTITHREADED).is_ok()) {
+            return Err("COM unavailable".into());
+        }
         let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
         let root = ui.ElementFromHandle(h)?;
         let nodes = root.FindAll(TreeScope_Descendants, &ui.CreateTrueCondition()?)?;
         let filter = q["filter"].as_str().unwrap_or("").to_lowercase();
         let mut skip = q["offset"].as_u64().unwrap_or(0);
         let mut rows = vec![];
+        let mut remaining = q["bytes"].as_u64().unwrap_or(u64::MAX);
         for i in 0..nodes.Length()? {
             let e = nodes.GetElement(i)?;
             if e.CurrentProcessId()? as u32 != pid || e.CurrentIsPassword()?.as_bool() {
@@ -236,14 +269,18 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
             let handle = e.CurrentNativeWindowHandle()?;
             let id = format!("{}:{}", handle.0 as usize, e.CurrentAutomationId()?);
             if action == "tree" {
-                if !name.to_lowercase().contains(&filter) {
+                if let Some(exact) = q["exact"].as_str() {
+                    if name != exact || e.CurrentIsOffscreen()?.as_bool() {
+                        continue;
+                    }
+                } else if !name.to_lowercase().contains(&filter) {
                     continue;
                 }
                 if skip > 0 {
                     skip -= 1;
                     continue;
                 }
-                if rows.len() == 20 {
+                if rows.len() as u64 == q["limit"].as_u64().unwrap_or(20).clamp(1, 20) {
                     return Ok(json!({"controls":rows,"more":true}));
                 }
             } else if handle.is_invalid()
@@ -285,7 +322,18 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
                         .is_ok());
             let before = state(&toggle);
             if action == "tree" {
-                rows.push(json!({"Control":id,"Name":name,"Type":class,"Offscreen":e.CurrentIsOffscreen()?.as_bool(),"Enabled":enabled,"State":before,"Editable":edit&&child,"Invoke":push,"NativePush":native_push,"Toggle":button&&toggle.is_some()}));
+                let row = json!({"Control":id,"Name":name,"Type":class,"Offscreen":e.CurrentIsOffscreen()?.as_bool(),"Enabled":enabled,"State":before,"Editable":edit&&child,"Invoke":push,"NativePush":native_push,"Toggle":button&&toggle.is_some()});
+                if remaining != u64::MAX {
+                    let size = row.to_string().len() as u64 + 1;
+                    if size > remaining {
+                        if rows.is_empty() {
+                            return Err("Increase page budget".into());
+                        }
+                        return Ok(json!({"controls":rows,"more":true}));
+                    }
+                    remaining -= size;
+                }
+                rows.push(row);
                 continue;
             }
             confirm(h, pid)?;
@@ -473,6 +521,11 @@ fn batch(h: HWND, pid: u32, q: &Value) -> Result<Value> {
         if !valid("name")
             || !match s["action"].as_str() {
                 Some("wait") => true,
+                Some("set") => {
+                    valid("control")
+                        && valid("value")
+                        && !s["value"].as_str().unwrap().chars().any(char::is_control)
+                }
                 Some("invoke") => valid("control") && valid("expect"),
                 Some("toggle") => {
                     valid("control") && matches!(s["expect"].as_str(), Some("On" | "Off"))
@@ -493,7 +546,7 @@ fn batch(h: HWND, pid: u32, q: &Value) -> Result<Value> {
     };
     let find = |name: &Value| -> Result<Option<Value>> {
         check()?;
-        let r = operate(h, pid, &json!({"action":"tree","filter":name}))?;
+        let r = operate(h, pid, &json!({"action":"tree","exact":name}))?;
         let mut hits = r["controls"]
             .as_array()
             .ok_or("Tree")?
@@ -511,6 +564,19 @@ fn batch(h: HWND, pid: u32, q: &Value) -> Result<Value> {
             let item = find(name)?.ok_or("Control missing")?;
             if item["Control"] != s["control"] || item["Enabled"] != true {
                 return Err("Control changed".into());
+            }
+            if s["action"] == "set" {
+                check()?;
+                let r = operate(
+                    h,
+                    pid,
+                    &json!({"action":"set","name":name,"control":s["control"],"value":s["value"],"desktop":q["desktop"]}),
+                )?;
+                check()?;
+                if r["Verified"] != true || r["FocusChanged"] != false {
+                    return Err("Set unconfirmed".into());
+                }
+                continue;
             }
             let toggle = s["action"] == "toggle";
             if toggle {

@@ -2,6 +2,8 @@
 
 Use start EXE [ARGS] for a permitted new process on a private desktop. Save Desktop, ProcessId, started and the chosen Window from windows. Use view DESKTOP PID HWND STARTED SECONDS for a bounded preview.
 
+Use window CONFIG for a shared private session. Use action windows for the process list of windows, wait with name and seconds for a visible control, batch for up to 12 verified steps. In MCP use window_controls with brief and reuse rev as since. Prefer window_wait and window_batch over repeated reads. Crop images when possible.
+
 Pass one JSON request on stdin to window-worker. Set desktop to the four saved fields plus boolean actions and image permissions. Begin with action tree. Use filter and offset for paging. Use shot with optional crop [x,y,width,height] only when authorized. For invoke, toggle or set, supply the exact control ID from Control and name from Name. Set requires value. Close requires action close and exact title. Verify the result independently.
 
 For an approved existing process, host PID lists its windows. Use host PID HWND with the same JSON minus desktop. No close on the ordinary desktop. Avoid interaction with the user's active window.

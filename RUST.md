@@ -4,6 +4,8 @@ Use SideLab.exe with the arguments below. Paths to checked files, programs and d
 
 | Command | Purpose |
 | --- | --- |
+| plan TARGET [ARGS], auto TARGET [ARGS] | Preview or execute routing. Use absolute paths. |
+| window CONFIG | Read a JSON request on stdin for a previously shared private window |
 | tray, settings, mode [Auto/Second/Window/Compact/Headless] | Display preferences in work/display.json |
 | view dashboard, view dashboard-guest, view guest | Windows tasks, guest tasks or X11 screen |
 | demo [seconds] | Exercise the panel in 0–300 seconds, default 120 |
@@ -15,6 +17,8 @@ Use SideLab.exe with the arguments below. Paths to checked files, programs and d
 | init, connect, share, mcp | [Client setup](bridge/README.md) |
 | start, host, window-worker, view | [Window operations](outputs/lab/windows.md) |
 | guest, import | [Debian operations](outputs/lab/guest.md) |
+
+Use `auto DIR [PROFILE]` to scan or `auto FILE.log` for line counts. A local EXE uses its console or GUI subsystem. To force a private desktop, use start. For an existing guest, use `auto guest:/path --check [PROFILE]`, `auto guest:/path.log` or `auto guest:/path/to/program [ARGS]`. The prefix is explicit and paths must already exist inside the guest.
 
 Windows check accepts Auto, Files, Skyrim or RimWorld. Use --brief for counts and status. Missing counters mean zero. Run without it for issue details. Unsupported files are counted separately from skipped checks. An empty selection still exits with code 1.
 

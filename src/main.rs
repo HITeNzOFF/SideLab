@@ -2,6 +2,7 @@ mod check_path;
 mod formats;
 mod jobs;
 mod mcp;
+mod route;
 mod scan;
 mod settings_ui;
 mod setup;
@@ -61,7 +62,15 @@ fn persist(path: &Path, d: &Value) -> Result<()> {
     Ok(())
 }
 fn main() -> Result<()> {
-    let args = env::args().skip(1).collect::<Vec<_>>();
+    let mut args = env::args().skip(1).collect::<Vec<_>>();
+    if matches!(args.first().map(String::as_str), Some("plan" | "auto")) {
+        let (engine, cmd) = route::plan(&args[1..])?;
+        if args[0] == "plan" {
+            println!("{}", json!({"engine":engine,"command":cmd[0]}));
+            return Ok(());
+        }
+        args = cmd;
+    }
     let file = env::current_exe()?
         .parent()
         .unwrap()
@@ -78,7 +87,7 @@ fn main() -> Result<()> {
         }
         Ok(dir)
     };
-    let usage = "Use demo [SECONDS] | watch LABEL EXE [ARG...] | history | report | view dashboard | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|vscode] | mcp CONFIG";
+    let usage = "Use plan TARGET [ARGS] | auto TARGET [ARGS] | demo [SECONDS] | watch LABEL EXE [ARG...] | history | report | view dashboard | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|vscode] | mcp CONFIG";
     match args.first().map(String::as_str) {
         Some("view" | "view-check") => {
             view::run(file.clone(), &args[1..], args[0] == "view-check", vm_dir()?)?
@@ -188,6 +197,16 @@ fn main() -> Result<()> {
             }
             let q = json!({"desktop":{"Desktop":args[1],"ProcessId":args[2].parse::<u32>()?,"Window":args[3].parse::<u64>()?,"started":args[4].parse::<u64>()?,"image":true},"action":"shot","seconds":seconds,"delay":delay});
             window::worker(&q)?;
+        }
+        Some("window") if args.len() == 2 => {
+            let c = read(Path::new(&args[1]))?;
+            mcp::validate(&c)?;
+            let mut q: Value = serde_json::from_reader(std::io::stdin().lock())?;
+            if !q.is_object() {
+                return Err("Expected request".into());
+            }
+            q["desktop"] = c.get("desktop").ok_or("Share a window first")?.clone();
+            println!("{}", window::worker(&q)?)
         }
         Some("window-worker") => println!(
             "{}",

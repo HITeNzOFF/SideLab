@@ -19,6 +19,21 @@ SideLab.exe report
 
 The dashboard should show 24 checks over ten seconds, ending with **Completed**. The report should contain `"output":24` and `"exit":0`. The demo tests hashing, text encoding, JSON, compression and Base64 locally. It needs no VM, AI account or administrator privileges.
 
+## Automatic routing in 0.4.0
+
+Preview an approved target with `plan`. Replace `plan` with `auto` to execute it. The preview reads local metadata without launching the target or connecting to a VM.
+
+```bat
+SideLab.exe plan C:\Projects\Example
+SideLab.exe auto C:\Logs\build.log
+SideLab.exe plan C:\Tools\Example.exe
+SideLab.exe plan guest:/usr/bin/uptime
+```
+
+Directories use compact validation. Text logs use local summaries. Windows executables are routed by their PE subsystem. Console programs run locally under `watch`. GUI programs start on a private desktop. An explicit `guest:` path selects Debian. SideLab never copies an application or retries it on the visible desktop automatically.
+
+Only run trusted software. Console tools can spawn GUI children, and single-instance programs can redirect to an existing process. Use a separate guest for stronger isolation.
+
 ## Choose where the work runs
 
 | Task | Where it runs | What to expect |
@@ -84,8 +99,8 @@ Try asking your assistant:
 | Tool | Availability |
 | --- | --- |
 | `list_targets`, `check_project`, `summarize_log` | Available by default for configured aliases |
-| `window_controls` | Requires an explicitly shared private desktop window |
-| `window_action` | Requires permission to invoke, toggle or set a control |
+| `window_controls`, `window_wait` | Requires an explicitly shared private desktop window |
+| `window_action`, `window_batch` | Requires permission to invoke, toggle or set a control |
 | `window_image` | Requires separate permission to share pixels |
 
 MCP does not expose a general command runner. For Codex users who also want local CLI workflows, copy [outputs/lab](outputs/lab) into your skills directory as `lab` and check the executable path in [SKILL.md](outputs/lab/SKILL.md). The skill and MCP server work independently.
