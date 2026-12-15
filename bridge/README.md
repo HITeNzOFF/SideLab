@@ -33,6 +33,8 @@ Project and log paths are optional trailing arguments. The generated aliases are
 
 Connect prints a configuration fragment. Merge it into the client's TOML or JSON settings, preserving existing servers. The client launches the last command using absolute paths. Tools include list_targets, check_project and summarize_log.
 
+Use `{"brief":true}` alongside a project or log alias to omit details even when enabled. With multiple projects, `check_projects` accepts `{"projects":["project","project2"]}`. It validates the list before starting, checks 1–16 distinct aliases in order and returns counts by alias under one timeout. Inspect each status. Completed checks can update their caches before a later timeout. Windows records project totals in local history when the monitor is free. File names, aliases and log samples stay out of that record.
+
 To share a private desktop window, save the JSON from start to session.json and use `SideLab.exe share targets.json HWND < session.json` in cmd.exe with the numeric handle from that session. This replaces the desktop entry after validation. Controls are readable. Add --actions or --image only with explicit permission. Restart the MCP server to reload changes. Remove desktop and reload to revoke the session. No command execution or regular desktop control is offered over MCP.
 
 ## Compact window requests

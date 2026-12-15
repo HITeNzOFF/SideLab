@@ -44,6 +44,19 @@ pub fn history(dir: &Path) -> Result<Vec<Value>> {
         .map(|p| Ok(serde_json::from_slice(&fs::read(p)?)?))
         .collect()
 }
+#[cfg(windows)]
+pub fn brief(mut report: Value) -> Value {
+    if let Some(obj) = report.as_object_mut() {
+        obj.retain(|k, v| match k.as_str() {
+            "task" | "status" | "exit" | "code" | "output" | "outputBytes" | "summaryBytes"
+            | "total" => true,
+            "errors" | "skip" | "unsupported" | "changed" => v != 0,
+            _ => false,
+        });
+    }
+    report
+}
+
 pub fn watch(dir: &Path, args: &[String]) -> Result<i32> {
     run(dir, args, false)
 }
@@ -166,14 +179,20 @@ fn run(dir: &Path, args: &[String], demo: bool) -> Result<i32> {
         let mut reader = BufReader::new(reader);
         let mut n = 0u64;
         let mut buf = Vec::new();
+        let mut bytes = 0u64;
+        let mut continuation = false;
         loop {
             buf.clear();
             if reader.by_ref().take(65536).read_until(b'\n', &mut buf)? == 0 {
                 break;
             }
-            n += 1;
-            s["output"] = json!(n);
+            bytes += buf.len() as u64;
+            if !continuation {
+                n += 1;
+            }
+            continuation = !buf.ends_with(b"\n");
             if demo {
+                s["output"] = json!(n);
                 // Four runs per codec. Keep one row per group.
                 if (n - 1) % 4 != 0 {
                     s["lines"].as_array_mut().unwrap().pop();
@@ -185,7 +204,9 @@ fn run(dir: &Path, args: &[String], demo: bool) -> Result<i32> {
                     &format!("{}    ·    {} / 4 checks", name.trim(), (n - 1) % 4 + 1),
                 );
                 write(dir, &mut s)?;
-            } else if n == 1 || last.elapsed().as_secs() >= 1 {
+            } else if bytes == buf.len() as u64 || last.elapsed().as_secs() >= 1 {
+                s["output"] = json!(n);
+                s["outputBytes"] = json!(bytes);
                 event(
                     &mut s,
                     "info",
@@ -197,6 +218,10 @@ fn run(dir: &Path, args: &[String], demo: bool) -> Result<i32> {
                 write(dir, &mut s)?;
                 last = Instant::now()
             }
+        }
+        s["output"] = json!(n);
+        if !demo {
+            s["outputBytes"] = json!(bytes);
         }
         Ok(child.wait()?.code().unwrap_or(1))
     };
@@ -223,9 +248,19 @@ fn run(dir: &Path, args: &[String], demo: bool) -> Result<i32> {
             ),
         );
     }
+    let reply = format!("lines={} exit={code}\n", s["output"]);
+    if !demo {
+        let bytes = s["outputBytes"].as_u64().unwrap_or(0);
+        s["summaryBytes"] = json!(reply.len());
+        event(
+            &mut s,
+            "info",
+            &format!("Output    {bytes} B    →    Reply    {} B", reply.len()),
+        );
+    }
     write(dir, &mut s)?;
     archive(dir, &s)?;
-    println!("lines={} exit={code}", s["output"]);
+    print!("{reply}");
     result
 }
 #[test]
@@ -238,6 +273,8 @@ fn monitor() -> Result<()> {
     assert_eq!(watch(dir.path(), &args.map(String::from))?, 7);
     let h = history(dir.path())?;
     assert_eq!(h[0]["output"], 1);
+    assert!(h[0]["outputBytes"].as_u64().unwrap() >= 8);
+    assert_eq!(h[0]["summaryBytes"], "lines=1 exit=7\n".len());
     assert_eq!(h[0]["lines"][2][1], "error");
     assert!(h[0]["lines"][0][0].is_number());
     assert!(!h[0].to_string().contains("private"));
@@ -277,6 +314,205 @@ fn archive(dir: &Path, s: &Value) -> Result<()> {
     }
     Ok(())
 }
+// A busy dashboard must never block a client request. Store counts only.
+#[cfg(windows)]
+pub fn record_checks(dir: &Path, start: f64, rows: &[&Value], bytes: usize) -> Result<()> {
+    let _lock = lock(dir)?;
+    let mut s =
+        json!({"task":"MCP · Project checks","start":start,"lines":[],"summaryBytes":bytes});
+    let mut failed = 0;
+    for key in ["done", "errors", "skip", "changes", "unsupported"] {
+        let n = rows.iter().filter_map(|r| r[key].as_u64()).sum::<u64>();
+        s[match key {
+            "done" => "output",
+            "changes" => "changed",
+            _ => key,
+        }] = json!(n);
+    }
+    for (i, r) in rows.iter().enumerate() {
+        let ok = r["status"] == "ok";
+        if !ok {
+            failed += 1;
+        }
+        event(
+            &mut s,
+            if ok { "ok" } else { "error" },
+            &format!(
+                "Project {}    ·    {}    ·    {} files",
+                i + 1,
+                r["status"].as_str().unwrap_or("error"),
+                r["done"].as_u64().unwrap_or(0)
+            ),
+        );
+    }
+    s["status"] = json!(if rows.len() == 1 {
+        rows[0]["status"].as_str().unwrap_or("error")
+    } else if failed > 0 {
+        "error"
+    } else {
+        "ok"
+    });
+    event(
+        &mut s,
+        "info",
+        &format!(
+            "{}    ·    Needs attention    {failed}    ·    Reply    {bytes} B",
+            if rows.len() == 1 {
+                "1 project".into()
+            } else {
+                format!("{} projects", rows.len())
+            }
+        ),
+    );
+    write(dir, &mut s)?;
+    archive(dir, &s)
+}
+#[cfg(windows)]
+pub fn summary(
+    path: &Path,
+    profile: &str,
+    cache: &Path,
+    tick: &mut impl FnMut() -> Result<()>,
+) -> Value {
+    let result = crate::check_path::Root::resolve(path, None)
+        .and_then(|d| crate::scan::controlled(&d.path, profile, 0, cache, tick));
+    let mut r = result.unwrap_or_else(|e| {
+        let code = if e.is::<crate::check_path::Blocked>() {
+            "linked_path"
+        } else {
+            "unavailable"
+        };
+        json!({"status":"error","code":code})
+    });
+    crate::scan::compact(&mut r);
+    r
+}
+#[cfg(all(test, windows))]
+#[test]
+fn controlled_queue() -> Result<()> {
+    use std::sync::mpsc::channel;
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("example");
+    let cache = tmp.path().join("cache");
+    let work = tmp.path().join("work");
+    fs::create_dir(&root)?;
+    let paths = [root.to_str().unwrap().to_string()];
+    fs::write(root.join("test.json"), "{}")?;
+    let (tx, rx) = channel();
+    tx.send(Control::Pause)?;
+    tx.send(Control::Stop)?;
+    assert!(queue(&work, &paths, &cache, Some(rx))?.is_null());
+    assert_eq!(history(&work)?[0]["status"], "stopped");
+    assert!(!cache.exists());
+    let (tx, rx) = channel();
+    tx.send(Control::Pause)?;
+    tx.send(Control::Resume)?;
+    assert_eq!(queue(&work, &paths, &cache, Some(rx))?[0]["status"], "ok");
+    fs::write(root.join("test.json"), "{")?;
+    let (tx, rx) = channel();
+    tx.send(Control::Stop)?;
+    assert!(queue(&work, &paths, &cache, Some(rx))?.is_null());
+    let after = queue(&work, &paths, &cache, None)?;
+    assert_eq!(after[0]["changes"], 1);
+    assert_eq!(after[0]["errors"], 1);
+    let data = json!({"status":"error","errors":1,"issues":["private.json"]});
+    record_checks(&work, now(), &[&data], 22)?;
+    let h = history(&work)?;
+    assert_eq!(h[0]["summaryBytes"], 22);
+    assert!(!h[0].to_string().contains("private"));
+    let _hold = lock(&work)?;
+    assert!(record_checks(&work, now(), &[&data], 22).is_err());
+    Ok(())
+}
+#[cfg(windows)]
+pub enum Control {
+    Pause,
+    Resume,
+    Stop,
+}
+#[cfg(windows)]
+pub fn queue(
+    dir: &Path,
+    paths: &[String],
+    cache: &Path,
+    control: Option<std::sync::mpsc::Receiver<Control>>,
+) -> Result<Value> {
+    if !(1..=16).contains(&paths.len()) {
+        return Err("Expected 1–16 project directories".into());
+    }
+    let _lock = lock(dir)?;
+    let mut s = json!({"task":"Project queue","status":"running","start":now(),"lines":[],"output":0,"total":paths.len(),"results":[],"errors":0});
+    event(&mut s, "info", "Checking projects in order");
+    write(dir, &mut s)?;
+    let mut failed = 0;
+    for (i, path) in paths.iter().enumerate() {
+        let alias = crate::integrations::alias(i);
+        let mut stopped = false;
+        let mut tick = || -> Result<()> {
+            if let Some(rx) = &control {
+                use std::sync::mpsc::TryRecvError;
+                let mut cmd = match rx.try_recv() {
+                    Ok(v) => v,
+                    Err(TryRecvError::Empty) => return Ok(()),
+                    Err(TryRecvError::Disconnected) => Control::Stop,
+                };
+                if matches!(cmd, Control::Pause) {
+                    s["status"] = json!("paused");
+                    write(dir, &mut s)?;
+                    cmd = rx.recv().unwrap_or(Control::Stop);
+                    s["status"] = json!("running");
+                    write(dir, &mut s)?;
+                }
+                if matches!(cmd, Control::Stop) {
+                    stopped = true;
+                    return Err("Queue stopped".into());
+                }
+            }
+            Ok(())
+        };
+        let r = summary(Path::new(path), "Auto", cache, &mut tick);
+        if stopped {
+            s["status"] = json!("stopped");
+            event(&mut s, "info", "Queue cancelled");
+            write(dir, &mut s)?;
+            archive(dir, &s)?;
+            return Ok(Value::Null);
+        }
+        let ok = r["status"] == "ok";
+        if !ok {
+            failed += 1;
+        }
+        let status = r["code"]
+            .as_str()
+            .or_else(|| r["status"].as_str())
+            .unwrap_or("error");
+        event(
+            &mut s,
+            if ok { "ok" } else { "error" },
+            &format!(
+                "{alias}    ·    {status}    ·    {} files",
+                r["done"].as_u64().unwrap_or(0)
+            ),
+        );
+        s["results"].as_array_mut().unwrap().push(r);
+        s["output"] = json!(i + 1);
+        s["errors"] = json!(failed);
+        write(dir, &mut s)?;
+    }
+    s["status"] = json!(if failed == 0 { "ok" } else { "error" });
+    event(
+        &mut s,
+        if failed == 0 { "ok" } else { "error" },
+        &format!(
+            "Checked    {}    ·    Needs attention    {failed}",
+            paths.len()
+        ),
+    );
+    write(dir, &mut s)?;
+    archive(dir, &s)?;
+    Ok(s["results"].take())
+}
+
 pub fn check(
     dir: &Path,
     root: &Path,
@@ -302,6 +538,8 @@ pub fn check(
         s["output"] = r["done"].clone();
         s["errors"] = r["errors"].clone();
         s["unsupported"] = r["unsupported"].clone();
+        s["skip"] = r["skip"].clone();
+        s["changed"] = r["changes"].clone();
         if r["status"] == "empty" {
             event(&mut s, "info", "No supported files");
         } else {

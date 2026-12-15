@@ -1,6 +1,6 @@
 # Windows
 
-Use start EXE [ARGS] for a permitted new process on a private desktop. Save Desktop, ProcessId, started and the chosen Window from windows. Use view DESKTOP PID HWND STARTED SECONDS for a bounded preview.
+Use start EXE [ARGS] for a permitted new process on a private desktop. Save Desktop, ProcessId, started and the chosen Window from windows. For approved read-only previews use auto --live EXE [ARGS]. If preview=select_window, choose one window from the returned session, never relaunch. Use view DESKTOP PID HWND STARTED SECONDS or live CONFIG [SECONDS] with --image permission. Respect Headless.
 
 Use window CONFIG for a shared private session. Use action windows for the process list of windows, wait with name and seconds for a visible control, batch for up to 12 verified steps. In MCP use window_controls with brief and reuse rev as since. Prefer window_wait and window_batch over repeated reads. Crop images when possible.
 

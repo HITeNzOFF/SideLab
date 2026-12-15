@@ -4,14 +4,16 @@ Use SideLab.exe with the arguments below. Paths to checked files, programs and d
 
 | Command | Purpose |
 | --- | --- |
-| plan TARGET [ARGS], auto TARGET [ARGS] | Preview or execute routing. Use absolute paths. |
+| plan [--live] TARGET [ARGS], auto [--live] TARGET [ARGS] | Preview or execute routing. Use absolute paths. |
 | window CONFIG | Read a JSON request on stdin for a previously shared private window |
 | welcome | Open the home window with display options, demo and assistant setup |
 | tray, settings, mode [Auto/Second/Window/Compact/Headless] | Display preferences in work/display.json |
 | view dashboard, view dashboard-guest, view guest | Windows tasks, guest tasks or X11 screen |
 | demo [seconds] | Exercise the panel in 0–300 seconds, default 120 |
 | watch LABEL EXE [ARG...] | Run an approved child and record progress |
-| report, history | Latest report or recent reports |
+| report [--brief], history [--brief] | Latest report or up to 20 recent reports. Use --brief for counts and status. |
+| queue DIR [DIR...] | Run 1–16 project checks in order. Results follow input order. Exit 1 if any need attention. |
+| live CONFIG [SECONDS] | Read-only preview of a private window shared with --image, 1–300 seconds, default 120 |
 | check DIR [PROFILE] [--junction LINK TARGET] [--brief] | Cached static checks, nonzero for skipped, empty or failed checks |
 | compare ORIGINAL TRANSLATION | Validate a tab-separated translation against an explicit reference |
 | log FILE [PID [SECONDS]], log - | Count matching UTF-8 lines after optional wait or from stdin |
@@ -20,6 +22,12 @@ Use SideLab.exe with the arguments below. Paths to checked files, programs and d
 | guest, import | [Debian operations](outputs/lab/guest.md) |
 
 Use `auto DIR [PROFILE]` to scan or `auto FILE.log` for line counts. A local EXE uses its console or GUI subsystem. To force a private desktop, use start. For an existing guest, use `auto guest:/path --check [PROFILE]`, `auto guest:/path.log` or `auto guest:/path/to/program [ARGS]`. The prefix is explicit and paths must already exist inside the guest.
+
+Use `auto --live` for local projects or an executable. A single visible GUI window gets a two-minute preview. If the result says `select_window`, choose a window from that session. Never relaunch to retry a preview. Headless suppresses viewers. Use `auto DIR1 DIR2` for a queue of projects with automatic profiles.
+
+Select **Check folders** to run a local queue from the home window. Pause, resume and cancel apply between files. Closing the home window cancels its queue. Finished projects retain their results. Select **History** or press H in the Windows dashboard, browse with the arrow keys and press Esc to return. The resource graphs always show live system usage.
+
+For watched commands, `outputBytes` counts combined stdout and stderr. `summaryBytes` counts the UTF-8 reply including its newline. MCP project summaries measure text payload bytes only. Token counts depend on the client and model.
 
 Windows check accepts Auto, Files, Skyrim or RimWorld. Use --brief for counts and status. Missing counters mean zero. Run without it for issue details. Unsupported files are counted separately from skipped checks. An empty selection still exits with code 1.
 

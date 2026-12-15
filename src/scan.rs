@@ -135,7 +135,12 @@ pub fn compact(v: &mut Value) {
         })
     }
 }
-fn files(root: &Path, profile: &str, unsupported: &mut usize) -> Result<BTreeMap<String, PathBuf>> {
+fn files(
+    root: &Path,
+    profile: &str,
+    unsupported: &mut usize,
+    tick: &mut impl FnMut() -> Result<()>,
+) -> Result<BTreeMap<String, PathBuf>> {
     let mut stack = vec![root.to_owned()];
     let mut files = BTreeMap::new();
     let secret = Regex::new("(?i)secret|credential|password|token|private.key|appsettings")?;
@@ -143,6 +148,7 @@ fn files(root: &Path, profile: &str, unsupported: &mut usize) -> Result<BTreeMap
         #[cfg(windows)]
         let _pin = crate::check_path::Root::resolve(&dir, None)?;
         for item in fs::read_dir(dir)? {
+            tick()?;
             let item = item?;
             let p = item.path();
             let m = p.symlink_metadata()?;
@@ -213,12 +219,21 @@ pub fn valid_profile(profile: &str) -> bool {
     matches!(profile, "Files" | "Skyrim" | "RimWorld" | "Auto")
 }
 pub fn check(root: &Path, profile: &str, limit: usize, cache: &Path) -> Result<Value> {
+    controlled(root, profile, limit, cache, &mut || Ok(()))
+}
+pub fn controlled(
+    root: &Path,
+    profile: &str,
+    limit: usize,
+    cache: &Path,
+    tick: &mut impl FnMut() -> Result<()>,
+) -> Result<Value> {
     local(root)?;
     if !valid_profile(profile) {
         return Err("Invalid profile".into());
     }
     let mut unsupported = 0;
-    let files = files(root, profile, &mut unsupported)?;
+    let files = files(root, profile, &mut unsupported, tick)?;
     let profile = if profile != "Auto" {
         profile
     } else if files.values().any(|p| {
@@ -252,6 +267,7 @@ pub fn check(root: &Path, profile: &str, limit: usize, cache: &Path) -> Result<V
     #[cfg(windows)]
     let mut parent: Option<crate::check_path::Root> = None;
     for (name, p) in &files {
+        tick()?;
         #[cfg(windows)]
         {
             let dir = p.parent().ok_or("Missing parent")?;
@@ -319,6 +335,7 @@ pub fn check(root: &Path, profile: &str, limit: usize, cache: &Path) -> Result<V
     }
     let mut tmp = tempfile::NamedTempFile::new_in(cache)?;
     serde_json::to_writer(&mut tmp, &current)?;
+    tick()?;
     tmp.persist(index)?;
     let status = if files.is_empty() {
         "empty"

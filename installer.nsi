@@ -11,10 +11,10 @@ InstallDirRegKey HKCU "${APPKEY}" "InstallLocation"
 Icon "assets\sidelab.ico"
 UninstallIcon "assets\sidelab.ico"
 SetCompressor /SOLID lzma
-VIProductVersion "0.5.1.0"
+VIProductVersion "0.6.0.0"
 VIAddVersionKey "ProductName" "SideLab"
 VIAddVersionKey "FileDescription" "SideLab for Windows"
-VIAddVersionKey "FileVersion" "0.5.1"
+VIAddVersionKey "FileVersion" "0.6.0-dev"
 VIAddVersionKey "LegalCopyright" "SideLab contributors"
 !define MUI_ICON "assets\sidelab.ico"
 !define MUI_UNICON "assets\sidelab.ico"
@@ -113,7 +113,7 @@ FunctionEnd
   ready:
 !macroend
 
-Section "SideLab 0.5.1" core
+Section "SideLab 0.6.0-dev" core
   SectionIn RO
   !insertmacro CheckFiles
   SetOutPath "$INSTDIR"
@@ -159,7 +159,7 @@ Section "SideLab 0.5.1" core
     ${EndIf}
   ${EndIf}
   WriteRegStr HKCU "${APPKEY}" "DisplayName" "SideLab"
-  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.5.1"
+  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.6.0-dev"
   WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${APPKEY}" "DisplayIcon" "$INSTDIR\SideLabUI.exe"
   WriteRegStr HKCU "${APPKEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'

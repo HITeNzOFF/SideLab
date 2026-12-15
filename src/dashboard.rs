@@ -179,6 +179,14 @@ fn monitor_data() {
     assert_eq!(duration(-1.), "00:00");
     assert_eq!(clock(&json!(jobs::now())).len(), 8);
     assert_eq!(clock(&json!("12:00")), "12:00");
+    #[cfg(windows)]
+    {
+        assert_eq!(navigation(1920, 1080, 300, 65, false), Some(72));
+        assert_eq!(navigation(1920, 1080, 400, 65, true), Some(37));
+        assert_eq!(navigation(1920, 1080, 500, 65, true), Some(39));
+        assert_eq!(navigation(480, 240, 165, 22, false), Some(72));
+        assert_eq!(navigation(480, 240, 165, 88, false), None);
+    }
 }
 const BG: u32 = 0x101114;
 const SURFACE: u32 = 0x181a1e;
@@ -196,6 +204,7 @@ fn state(s: &Value) -> (&'static str, u32, u32) {
         Some("error") => ("Failed", RED, 0x3c2729),
         Some("skip") => ("Skipped", 0xf4cb91, 0x382f25),
         Some("empty") => ("Empty", MUTED, RULE),
+        Some("paused") => ("Paused", 0xf4cb91, 0x382f25),
         Some("stopped") => ("Stopped", MUTED, RULE),
         _ => ("Idle", MUTED, RULE),
     }
@@ -232,6 +241,30 @@ pub trait Surface {
         text: &str,
     );
 }
+#[cfg(windows)]
+pub fn navigation(w: i32, h: i32, x: i32, y: i32, reading: bool) -> Option<usize> {
+    if w < 335 || h < 176 {
+        return None;
+    }
+    let u = (h / 50).min(w / 80).clamp(15, 26);
+    let compact = h < 460 || w < 680;
+    let top = if compact { 3 * u } else { (h / 8).min(7 * u) };
+    let start = if compact {
+        u
+    } else {
+        (w / 21).min(h / 10).min(6 * u)
+    } + 9 * u;
+    if !(0..top).contains(&y) {
+        return None;
+    }
+    match (x - start) / u {
+        0..=4 if x >= start => Some(72),
+        5 if reading => Some(37),
+        10..=11 if reading => Some(39),
+        _ => None,
+    }
+}
+
 pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
     c.rect(0, 0, w, h, BG);
     if w < 210 || h < 110 {
@@ -252,9 +285,11 @@ pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
     let count = s["output"].as_u64().unwrap_or(0);
     let total = s["total"].as_u64().unwrap_or(0);
     let check = s.get("pid").is_none();
+    let queue = s["results"].is_array();
+    let unit = if queue { "projects" } else { "checks" };
     let metric = if total > 0 {
         format!(
-            "{count} / {total} checks    ·    {}%",
+            "{count} / {total} {unit}    ·    {}%",
             count.saturating_mul(100) / total
         )
     } else if check {
@@ -275,7 +310,9 @@ pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
         return;
     }
     let host = s["system"].as_str().unwrap_or("Debian");
-    let kind = if total > 0 {
+    let kind = if queue {
+        "Project checks"
+    } else if total > 0 {
         "Diagnostics"
     } else if s["task"].is_null() {
         "Task monitor"
@@ -325,7 +362,46 @@ pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
         Title,
         "SideLab",
     );
-    if w >= 32 * u {
+    if s["local"] == true || s["archive"].is_string() {
+        let start = m + 9 * u;
+        if let Some(page) = s["archive"].as_str() {
+            c.text(start, top / 2, start + 5 * u, u, ACCENT, Title, "‹  Live");
+            c.text(
+                start + 5 * u,
+                top / 2,
+                start + 7 * u,
+                u + 3,
+                WHITE,
+                Title,
+                "‹",
+            );
+            c.text(
+                start + 6 * u,
+                top / 2,
+                start + 10 * u,
+                u - 1,
+                MUTED,
+                Body,
+                page,
+            );
+            c.text(
+                start + 10 * u,
+                top / 2,
+                start + 12 * u,
+                u + 3,
+                WHITE,
+                Title,
+                "›",
+            );
+        } else {
+            c.text(start, top / 2, start + 5 * u, u, ACCENT, Title, "History");
+        }
+        if right > start + 24 * u {
+            c.text(right - 12 * u, top / 2, right, u, MUTED, Right, &stamp);
+        } else if w < 32 * u && !s["archive"].is_string() {
+            c.text(start + 5 * u, top / 2, right, u - 2, color, Right, label);
+        }
+    } else if w >= 32 * u {
         c.rect(m + 9 * u, top / 2 - u / 2, 1, u, RULE);
         c.text(m + 10 * u, top / 2, right - 12 * u, u, MUTED, Body, host);
         c.text(right - 12 * u, top / 2, right, u, MUTED, Right, &stamp);
@@ -388,7 +464,13 @@ pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
         Title,
         task,
     );
-    let desc = if s["task"].is_null() {
+    let desc = if s["archive"].is_string() {
+        let [year, month, day, ..] = date(start);
+        format!(
+            "History    /    {day:02}.{month:02}.{year}    {}",
+            clock(&s["start"])
+        )
+    } else if s["task"].is_null() {
         host.to_owned()
     } else if compact {
         format!("{time}    ·    {metric}")
@@ -469,7 +551,7 @@ pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
         let message = row[2].as_str().unwrap_or("");
         let mut stop = logend;
         let mut body = message;
-        if total > 0 && logend - a > 17 * u {
+        if total > 0 && !queue && logend - a > 17 * u {
             if let Some((name, checks)) = message.split_once("    ·    ") {
                 stop -= 7 * u;
                 body = name;
@@ -588,7 +670,11 @@ pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
             u - 1,
             MUTED,
             Body,
-            if cfg!(windows) {
+            if s["archive"].is_string() {
+                "←  →    Browse history      ·      Esc    Return to live"
+            } else if s["local"] == true {
+                "H    History      ·      Right-click for settings"
+            } else if cfg!(windows) {
                 "Right-click for settings"
             } else {
                 "SideLab   /   X11"
@@ -601,7 +687,9 @@ pub fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
             u - 1,
             MUTED,
             Right,
-            if wide {
+            if wide && s["archive"].is_string() {
+                "Live system resources    /    60 s"
+            } else if wide {
                 "Resource history    /    60 s"
             } else {
                 if cfg!(windows) { "Esc to close" } else { "" }

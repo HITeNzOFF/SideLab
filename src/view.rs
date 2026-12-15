@@ -23,6 +23,44 @@ struct Frame {
 static IMAGE: Mutex<Option<Frame>> = Mutex::new(None);
 static CONFIG: OnceLock<PathBuf> = OnceLock::new();
 static MODE: Mutex<String> = Mutex::new(String::new());
+// The report stream keeps updating while the user reads a pinned history entry.
+static HISTORY: Mutex<Option<(Vec<serde_json::Value>, usize)>> = Mutex::new(None);
+static LOCAL: OnceLock<bool> = OnceLock::new();
+
+fn navigate(h: HWND, key: usize) {
+    if LOCAL.get() != Some(&true) {
+        return;
+    }
+    let mut entry = HISTORY.lock().unwrap();
+    match key {
+        72 | 27 if entry.is_some() => *entry = None,
+        72 => {
+            if let Some(dir) = CONFIG.get().and_then(|p| p.parent()) {
+                if let Ok(mut rows) = crate::jobs::history(dir) {
+                    rows.retain(serde_json::Value::is_object);
+                    if rows.is_empty() {
+                        rows.push(serde_json::json!({"task":"No earlier tasks","lines":[]}));
+                    }
+                    *entry = Some((rows, 0));
+                }
+            }
+        }
+        37 | 39 => {
+            if let Some((rows, i)) = entry.as_mut() {
+                if key == 37 {
+                    *i = i.saturating_sub(1)
+                } else {
+                    *i = (*i + 1).min(rows.len() - 1)
+                }
+            }
+        }
+        _ => return,
+    }
+    unsafe {
+        InvalidateRect(h, null(), 0);
+    }
+}
+
 fn decode(data: &[u8]) -> Result<Frame> {
     let mut decoder = png::Decoder::new(data);
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
@@ -164,6 +202,25 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 let _ = layout(h, false);
                 0
             }
+            WM_LBUTTONUP if LOCAL.get() == Some(&true) => {
+                let mut r = RECT::default();
+                GetClientRect(h, &mut r);
+                let x = l as i16 as i32;
+                let y = (l >> 16) as i16 as i32;
+                let reading = HISTORY.lock().unwrap().is_some();
+                if let Some(key) = dashboard::navigation(r.right, r.bottom, x, y, reading) {
+                    navigate(h, key);
+                }
+                0
+            }
+            WM_KEYDOWN
+                if matches!(w, 72 | 37 | 39) || (w == 27 && HISTORY.lock().unwrap().is_some()) =>
+            {
+                if l & (1 << 30) == 0 {
+                    navigate(h, w);
+                }
+                0
+            }
             WM_KEYDOWN if w == 27 => {
                 DestroyWindow(h);
                 0
@@ -185,7 +242,17 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 if let Ok(frame) = IMAGE.lock() {
                     if let Some(f) = frame.as_ref() {
                         if let Some(report) = &f.report {
-                            draw(dc, r, report);
+                            if let Some((rows, i)) = HISTORY.lock().unwrap().as_ref() {
+                                let mut s = rows[*i].clone();
+                                for key in ["system", "cpu", "memory", "ram", "recent"] {
+                                    s[key] = report[key].clone();
+                                }
+                                s["archive"] =
+                                    serde_json::json!(format!("{} / {}", i + 1, rows.len()));
+                                draw(dc, r, &s);
+                            } else {
+                                draw(dc, r, report);
+                            }
                             EndPaint(h, &paint);
                             return 0;
                         }
@@ -229,7 +296,11 @@ fn frame(input: &mut impl BufRead, dashboard: bool) -> Result<Frame> {
     }
     let bytes = base64::engine::general_purpose::STANDARD.decode(line)?;
     if dashboard {
-        let report = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+        let mut report: serde_json::Value =
+            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+        if LOCAL.get() == Some(&true) && report.is_object() {
+            report["local"] = serde_json::json!(true);
+        }
         return Ok(Frame {
             i: Default::default(),
             pixels: vec![],
@@ -238,12 +309,56 @@ fn frame(input: &mut impl BufRead, dashboard: bool) -> Result<Frame> {
     }
     decode(&bytes)
 }
+pub fn shared(path: &std::path::Path, seconds: u64) -> Result<Vec<String>> {
+    if !(1..=300).contains(&seconds) {
+        return Err("Expected 1–300 seconds".into());
+    }
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    crate::scan::open(path)?
+        .take(1024 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 1024 * 1024 {
+        return Err("Config too large".into());
+    }
+    let cfg: serde_json::Value =
+        serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?;
+    crate::mcp::validate(&cfg)?;
+    let d = &cfg["desktop"];
+    if d["image"] != true {
+        return Err("Share one private window with --image first".into());
+    }
+    Ok(arguments(d, seconds))
+}
+pub fn launch(args: &[String]) -> Result<()> {
+    Command::new(std::env::current_exe()?)
+        .arg("view")
+        .args(args)
+        .creation_flags(0x08000000)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
+}
+pub fn arguments(d: &serde_json::Value, seconds: u64) -> Vec<String> {
+    vec![
+        d["Desktop"].as_str().unwrap().into(),
+        d["ProcessId"].to_string(),
+        d["Window"].to_string(),
+        d["started"].to_string(),
+        seconds.to_string(),
+    ]
+}
+
 pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Result<()> {
     let cfg = settings(&file)?;
+    let _ = LOCAL.set(args == ["dashboard"]);
     if cfg["mode"] == "Headless" && !test {
         return Ok(());
     }
-    let class = tray::class_name(&format!("Monitor.{}", args.join(".")))?;
+    let identity = if args.len() == 5 { &args[..4] } else { args };
+    let class = tray::class_name(&format!("Monitor.{}", identity.join(".")))?;
     if !test {
         unsafe {
             let prev = FindWindowW(class.as_ptr(), null());
@@ -298,7 +413,7 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
     let mut reader = BufReader::new(child.stdout.take().unwrap());
     let result = (|| -> Result<()> {
         CONFIG.set(file.clone()).unwrap();
-        tray::FILE.set(file).unwrap();
+        tray::FILE.set(file.clone()).unwrap();
         unsafe {
             SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
@@ -314,10 +429,18 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
             if RegisterClassW(&wc) == 0 {
                 return Err("View registration".into());
             }
+            // Keep the dashboard as the only task switcher entry during a private preview.
+            let paired = args.len() == 5
+                && !FindWindowW(tray::class_name("Monitor.dashboard")?.as_ptr(), null()).is_null();
             let h = CreateWindowExW(
-                0,
+                if paired { WS_EX_TOOLWINDOW } else { 0 },
                 class.as_ptr(),
-                tray::wide("SideLab — Monitor").as_ptr(),
+                tray::wide(if dashboard {
+                    "SideLab — Monitor"
+                } else {
+                    "SideLab — Live View"
+                })
+                .as_ptr(),
                 WS_OVERLAPPEDWINDOW,
                 0,
                 0,
@@ -350,6 +473,16 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
             next()?;
             if test {
                 next()?;
+                if args == ["dashboard"]
+                    && crate::jobs::history(file.parent().unwrap()).is_ok_and(|r| !r.is_empty())
+                {
+                    SendMessageW(h, WM_KEYDOWN, 72, 0);
+                    assert!(HISTORY.lock().unwrap().is_some());
+                    SendMessageW(h, WM_KEYDOWN, 39, 0);
+                    SendMessageW(h, WM_PAINT, 0, 0);
+                    SendMessageW(h, WM_KEYDOWN, 27, 0);
+                    assert!(HISTORY.lock().unwrap().is_none());
+                }
                 InvalidateRect(h, null(), 0);
                 SendMessageW(h, WM_PAINT, 0, 0);
                 DestroyWindow(h);

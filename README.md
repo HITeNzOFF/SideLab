@@ -37,6 +37,10 @@ Open your client once to create its settings folder. If **Connect** stays disabl
 
 Use the folder menu to replace or remove a folder, then select **Save folders**. Aliases follow the list order (`project`, `project2`, …), so review them after removing a folder. **Disconnect** removes the entire managed connection. Reload your client after changes. For custom paths, comments in JSON, logs and window permissions, see the [MCP guide](bridge/README.md).
 
+## Local development build (0.6.0-dev)
+
+The download links above still point to the stable release. In the development build, **Check folders** runs selected folders locally without connecting an assistant. Use **Pause**, **Resume** or **Cancel** while the queue runs. In the monitor, select **History** or press H to browse previous tasks. **Live view** opens a private window configuration shared with image permission. See the [CLI reference](RUST.md) for automatic previews and compact reports.
+
 ## What can I do next?
 
 - **Watch a real command.** Run a build or test suite through [watch](#follow-a-real-build). The monitor keeps timestamps, line counts and the exit result. Raw output stays out of the dashboard.

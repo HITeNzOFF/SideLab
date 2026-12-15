@@ -66,8 +66,13 @@ fn persist(path: &Path, d: &Value) -> Result<()> {
 }
 fn main() -> Result<()> {
     let mut args = env::args().skip(1).collect::<Vec<_>>();
+    let mut live = false;
     if matches!(args.first().map(String::as_str), Some("plan" | "auto")) {
-        let (engine, cmd) = route::plan(&args[1..])?;
+        live = args.get(1).is_some_and(|s| s == "--live");
+        let (engine, cmd) = route::plan(&args[1 + usize::from(live)..])?;
+        if live && !matches!(cmd[0].as_str(), "start" | "watch" | "check" | "queue") {
+            return Err("Live view requires a local project or executable".into());
+        }
         if args[0] == "plan" {
             println!("{}", json!({"engine":engine,"command":cmd[0]}));
             return Ok(());
@@ -78,6 +83,10 @@ fn main() -> Result<()> {
         .parent()
         .unwrap()
         .join("work/display.json");
+    let live = live && settings(&file)?["mode"] != "Headless";
+    if live && args[0] != "start" {
+        view::launch(&["dashboard".into()])?;
+    }
     let vm_dir = || -> Result<PathBuf> {
         let pointer = file.with_file_name("vm-root.txt");
         if !pointer.try_exists()? {
@@ -90,22 +99,58 @@ fn main() -> Result<()> {
         }
         Ok(dir)
     };
-    let usage = "Use welcome | plan TARGET [ARGS] | auto TARGET [ARGS] | demo [SECONDS] | watch LABEL EXE [ARG...] | history | report | view dashboard | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|claude-code|cursor|vscode] | mcp CONFIG";
+    let usage = "Use welcome | plan TARGET [ARGS] | auto [--live] TARGET [ARGS] | queue DIR [DIR...] | demo [SECONDS] | watch LABEL EXE [ARG...] | history [--brief] | report [--brief] | live CONFIG [SECONDS] | view dashboard | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|claude-code|cursor|vscode] | mcp CONFIG";
     match args.first().map(String::as_str) {
+        Some("live" | "live-check") if (2..=3).contains(&args.len()) => {
+            let view_args = view::shared(
+                Path::new(&args[1]),
+                args.get(2).map(|s| s.parse()).transpose()?.unwrap_or(120),
+            )?;
+            view::run(file, &view_args, args[0] == "live-check", PathBuf::new())?
+        }
         Some("view" | "view-check") => {
-            view::run(file.clone(), &args[1..], args[0] == "view-check", vm_dir()?)?
+            let vm = if matches!(
+                args.get(1).map(String::as_str),
+                Some("guest" | "dashboard-guest")
+            ) {
+                vm_dir()?
+            } else {
+                PathBuf::new()
+            };
+            view::run(file, &args[1..], args[0] == "view-check", vm)?
         }
         Some("import") => transfer::send(&vm_dir()?, &args[1..])?,
         Some("report-stream") => dashboard::stream(file.parent().unwrap())?,
         Some("host") => println!("{}", window::host(&args[1..])?),
+        Some("queue") => {
+            let rows = jobs::queue(file.parent().unwrap(), &args[1..], &cache()?, None)?;
+            println!("{rows}");
+            if rows.as_array().unwrap().iter().any(|r| r["status"] != "ok") {
+                std::process::exit(1)
+            }
+        }
         Some("demo") => std::process::exit(jobs::demo(
             file.parent().unwrap(),
             args.get(1).map(|s| s.parse()).transpose()?.unwrap_or(120),
         )?),
         Some("demo-worker") => jobs::demo_worker(args.get(1).ok_or("Duration")?.parse()?)?,
         Some("watch") => std::process::exit(jobs::watch(file.parent().unwrap(), &args[1..])?),
-        Some("history") => println!("{}", json!(jobs::history(file.parent().unwrap())?)),
-        Some("report") => println!("{}", read(&file.with_file_name("current.json"))?),
+        Some("history" | "report") if args.len() == 1 || args[1..] == ["--brief"] => {
+            let format = |s| if args.len() == 2 { jobs::brief(s) } else { s };
+            if args[0] == "history" {
+                println!(
+                    "{}",
+                    json!(
+                        jobs::history(file.parent().unwrap())?
+                            .into_iter()
+                            .map(format)
+                            .collect::<Vec<_>>()
+                    )
+                );
+            } else {
+                println!("{}", format(read(&file.with_file_name("current.json"))?));
+            }
+        }
         Some("vm-guard") if args.len() == 2 => vm::guard(&vm_dir()?, args[1].parse()?)?,
         Some("guest") if args.len() > 1 => vm::guest(&vm_dir()?, &args[1..])?,
         Some("check") if args.len() >= 2 => {
@@ -179,7 +224,26 @@ fn main() -> Result<()> {
                 }
             )
         }
-        Some("start") if args.len() > 1 => println!("{}", window::start(&args[1..])?),
+        Some("start") if args.len() > 1 => {
+            let mut session = window::start(&args[1..])?;
+            if live {
+                session["preview"] = json!(if session["windows"]
+                    .as_array()
+                    .is_some_and(|ws| ws.len() == 1)
+                {
+                    let mut d = session.clone();
+                    d["Window"] = session["windows"][0]["Window"].clone();
+                    if view::launch(&view::arguments(&d, 120)).is_ok() {
+                        "requested"
+                    } else {
+                        "unavailable"
+                    }
+                } else {
+                    "select_window"
+                });
+            }
+            println!("{session}");
+        }
         Some("stream") if args.len() == 7 => {
             let seconds = args[5].parse::<u64>()?;
             let delay = args[6].parse::<u64>()?;

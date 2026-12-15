@@ -169,6 +169,7 @@ fn isolated_window() {
     cli(&["window", cfg], r#"{"action":"windows"}"#, true);
     let saved: Value = serde_json::from_slice(&fs::read(cfg).unwrap()).unwrap();
     assert_eq!(saved["desktop"]["actions"], false);
+    cli(&["live-check", cfg, "3"], "", false);
     d["actions"] = json!(true);
     d["image"] = json!(true);
     let worker = |mut q: Value, ok| {
@@ -232,6 +233,8 @@ fn isolated_window() {
         &session,
         true,
     );
+    cli(&["live-check", cfg, "301"], "", false);
+    assert!(cli(&["live-check", cfg, "8"], "", true).contains("two frames"));
     let next = rpc("window_controls", json!({"since":rev,"bytes":1024}));
     let replies = run(request
         + &next
@@ -349,6 +352,91 @@ fn mcp_targets() {
         "{out}"
     );
 }
+#[test]
+fn folder_queue() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let exe = dir.join("SideLab.exe");
+    fs::copy(EXE, &exe).unwrap();
+    let a = dir.join("Папка 1");
+    let b = dir.join("folder2");
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    fs::write(a.join("test.json"), "{").unwrap();
+    fs::write(b.join("test.xml"), "<example/>").unwrap();
+    let args = [a.to_str().unwrap(), b.to_str().unwrap()];
+    assert!(cli(&["plan", "--live", args[0], args[1]], "", true).contains("queue"));
+    assert!(!dir.join("work").exists());
+    let run = |cmd: &str| Command::new(&exe).arg(cmd).args(args).output().unwrap();
+    let mode = Command::new(&exe)
+        .args(["mode", "Headless"])
+        .output()
+        .unwrap();
+    assert!(mode.status.success());
+    assert!(
+        Command::new(&exe)
+            .args(["auto", "--live", args[1]])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let out = run("auto");
+    assert_eq!(out.status.code(), Some(1));
+    let rows: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(rows[0]["errors"], 1);
+    assert_eq!(rows[1]["status"], "ok");
+    fs::write(a.join("test.json"), "{}").unwrap();
+    assert!(run("queue").status.success());
+    let history = Command::new(&exe)
+        .args(["history", "--brief"])
+        .output()
+        .unwrap();
+    let reports: Value = serde_json::from_slice(&history.stdout).unwrap();
+    assert_eq!(reports[0]["status"], "ok");
+    assert_eq!(reports[1]["errors"], 1);
+    assert!(reports[0].get("lines").is_none());
+    let cfg = dir.join("cfg.json");
+    fs::write(
+        &cfg,
+        json!({"projects":{"one":{"path":a},"two":{"path":b}},"details":true}).to_string(),
+    )
+    .unwrap();
+    let mut req = vec![
+        json!({"method":"initialize"}),
+        json!({"method":"tools/list"}),
+    ];
+    for aliases in [
+        json!(["one", "two"]),
+        json!(["one", "bad"]),
+        json!(["two", "two"]),
+    ] {
+        req.push(json!({"method":"tools/call","params":{"name":"check_projects","arguments":{"projects":aliases}}}));
+    }
+    req.push(json!({"method":"tools/call","params":{"name":"check_project","arguments":{"project":"one","brief":true}}}));
+    let input = req
+        .iter_mut()
+        .enumerate()
+        .map(|(i, v)| {
+            v["id"] = json!(i);
+            v["jsonrpc"] = json!("2.0");
+            format!("{v}\n")
+        })
+        .collect::<String>();
+    let output = cli(&["mcp", cfg.to_str().unwrap()], &input, true);
+    let response: Vec<_> = output
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap()["result"].clone())
+        .collect();
+    assert!(response[1].to_string().contains("check_projects"));
+    assert!(response[2].to_string().contains("two"));
+    assert!(response[2].to_string().contains("one"));
+    assert_eq!(response[3]["isError"], true);
+    assert_eq!(response[4]["isError"], true);
+    assert!(response[5].to_string().contains("ok"));
+    assert!(!output.contains("test.json") && !output.contains("issues"));
+}
+
 #[test]
 fn dashboard_demo() {
     // Use a clean installation so this test never replaces a real task report.

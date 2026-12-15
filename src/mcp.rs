@@ -19,16 +19,24 @@ fn tools(c: &Value) -> Vec<Value> {
     );
     add(
         "check_project",
-        "Check files and update cache",
-        json!({"project":{"type":"string"}}),
+        "Check files. Use brief for counts only.",
+        json!({"project":{"type":"string"},"brief":{"type":"boolean"}}),
         json!(["project"]),
     );
     add(
         "summarize_log",
-        "Count errors and warnings",
-        json!({"log":{"type":"string"}}),
+        "Count matching lines. Use brief to omit samples.",
+        json!({"log":{"type":"string"},"brief":{"type":"boolean"}}),
         json!(["log"]),
     );
+    if c["projects"].as_object().is_some_and(|p| p.len() > 1) {
+        add(
+            "check_projects",
+            "Check aliases in order. Counts only.",
+            json!({"projects":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":16,"uniqueItems":true}}),
+            json!(["projects"]),
+        );
+    }
     if let Some(d) = c.get("desktop") {
         add(
             "window_controls",
@@ -222,9 +230,41 @@ fn delta(mut r: Value, a: &Value, prev: &mut Value) -> Result<Value> {
     *prev = r.clone();
     Ok(r)
 }
+fn check_worker(job: Value, timeout: u64) -> Result<Value> {
+    let start = crate::jobs::now();
+    let result = run_worker("file-worker", &job, timeout);
+    if let Ok(dir) = std::env::current_exe().map(|p| p.with_file_name("work")) {
+        if let Ok(reply) = &result {
+            let payload = reply["content"][0]["text"]
+                .as_str()
+                .ok_or("Missing check result")?;
+            let report: Value = serde_json::from_str(payload)?;
+            let rows = if let Some(targets) = job["targets"].as_array() {
+                targets
+                    .iter()
+                    .map(|pair| &report[pair[0].as_str().unwrap()])
+                    .collect()
+            } else {
+                vec![&report]
+            };
+            let _ = crate::jobs::record_checks(&dir, start, &rows, payload.len());
+        } else {
+            let _ = crate::jobs::record_checks(
+                &dir,
+                start,
+                &[&json!({"status":"error","errors":1})],
+                0,
+            );
+        }
+    }
+    result
+}
 fn call(c: &Value, p: &Value, previous: &mut Value) -> Result<Value> {
     let a = &p["arguments"];
-    let limit = if c["details"] == true {
+    if a.get("brief").is_some_and(|v| !v.is_boolean()) {
+        return Err("Expected boolean".into());
+    }
+    let limit = if c["details"] == true && a["brief"] != true {
         c["limit"].as_u64().unwrap_or(4).clamp(1, 20) as usize
     } else {
         0
@@ -247,17 +287,37 @@ fn call(c: &Value, p: &Value, previous: &mut Value) -> Result<Value> {
                 json!({"projects":projects,"logs":c["logs"].as_object().map(|m|m.keys().collect::<Vec<_>>()).unwrap_or_default(),"details":limit>0}),
             ))
         }
+        "check_projects" if c["projects"].as_object().is_some_and(|p| p.len() > 1) => {
+            let aliases = a["projects"].as_array().ok_or("Aliases")?;
+            if !(1..=16).contains(&aliases.len()) {
+                return Err("Expected 1–16 aliases".into());
+            }
+            let mut selected = vec![];
+            for alias in aliases {
+                let key = alias.as_str().ok_or("Alias")?;
+                if selected.iter().any(|(k, _)| *k == key) {
+                    return Err("Duplicate alias".into());
+                }
+                selected.push((key, c["projects"].get(key).ok_or("Unknown alias")?));
+            }
+            check_worker(
+                json!({"tool":name,"targets":selected,"limit":0}),
+                c["timeout"].as_u64().unwrap_or(90),
+            )
+        }
         "check_project" | "summarize_log" => {
             let item = if name == "check_project" {
                 target("projects", "project")?
             } else {
                 target("logs", "log")?
             };
-            run_worker(
-                "file-worker",
-                &json!({"tool":name,"target":item,"limit":limit}),
-                c["timeout"].as_u64().unwrap_or(90),
-            )
+            let job = json!({"tool":name,"target":item,"limit":limit});
+            let timeout = c["timeout"].as_u64().unwrap_or(90);
+            if name == "check_project" {
+                check_worker(job, timeout)
+            } else {
+                run_worker("file-worker", &job, timeout)
+            }
         }
         _ => window(
             c.get("desktop").ok_or("No session")?,
@@ -272,6 +332,21 @@ pub fn file_worker(job: Value) -> Result<Value> {
     let t = &job["target"];
     let limit = job["limit"].as_u64().ok_or("Missing limit")?.min(20) as usize;
     match job["tool"].as_str().ok_or("Missing tool")? {
+        "check_projects" => {
+            let mut results = json!({});
+            let cache = cache()?;
+            for pair in job["targets"].as_array().ok_or("Missing projects")? {
+                let alias = pair[0].as_str().ok_or("Alias")?;
+                let item = &pair[1];
+                results[alias] = crate::jobs::summary(
+                    Path::new(item["path"].as_str().ok_or("Path")?),
+                    item["profile"].as_str().unwrap_or("Files"),
+                    &cache,
+                    &mut || Ok(()),
+                );
+            }
+            Ok(text(results))
+        }
         "check_project" => {
             let root = crate::check_path::Root::resolve(
                 Path::new(t["path"].as_str().ok_or("No path")?),

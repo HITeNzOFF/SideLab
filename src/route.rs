@@ -38,8 +38,20 @@ pub fn plan(args: &[String]) -> Result<(&'static str, Vec<String>)> {
         return Ok(("guest", v));
     }
     let p = Path::new(target);
+    crate::check_path::disk(p)?;
     scan::local(p)?;
     if p.is_dir() {
+        if !extra.is_empty() && extra.iter().all(|arg| Path::new(arg).is_absolute()) {
+            if args.len() > 16 {
+                return Err("At most 16 projects".into());
+            }
+            for path in args {
+                crate::check_path::Root::resolve(Path::new(path), None)?;
+            }
+            let mut cmd = vec!["queue".into()];
+            cmd.extend_from_slice(args);
+            return Ok(("local", cmd));
+        }
         if extra.len() > 1
             || extra
                 .first()

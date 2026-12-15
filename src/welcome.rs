@@ -62,13 +62,21 @@ fn update_tags() {
     assert_eq!(version("0.5.0-rc1"), None);
     assert_eq!(version("1.2.3.4"), None);
 }
-fn choose(h: HWND) -> Result<Option<PathBuf>> {
+fn choose(h: HWND, folder: bool) -> Result<Option<PathBuf>> {
     use windows::Win32::{System::Com::*, UI::Shell::*};
     unsafe {
         let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        d.SetOptions(
-            d.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_DONTADDTORECENT,
-        )?;
+        let flag = if folder {
+            FOS_PICKFOLDERS
+        } else {
+            FOS_FILEMUSTEXIST
+        };
+        d.SetOptions(d.GetOptions()? | flag | FOS_FORCEFILESYSTEM | FOS_DONTADDTORECENT)?;
+        if !folder {
+            d.SetTitle(windows::core::w!(
+                "SideLab · Select a shared window configuration (.json)"
+            ))?;
+        }
         if let Err(e) = d.Show(Some(windows::Win32::Foundation::HWND(h))) {
             if e.code().0 as u32 == 0x800704c7 {
                 return Ok(None);
@@ -125,6 +133,13 @@ struct Home {
     ru: bool,
     notice: String,
     demo: Option<Child>,
+    queue: Option<(
+        std::sync::mpsc::Sender<jobs::Control>,
+        std::thread::JoinHandle<Option<bool>>,
+    )>,
+    paused: bool,
+    closing: bool,
+    preview: Option<Child>,
     update: Option<std::thread::JoinHandle<Option<String>>>,
     open_release: bool,
     detected: [bool; 6],
@@ -191,7 +206,7 @@ impl Home {
         } == IDYES)
     }
     fn choose_folder(&mut self, h: HWND, add: bool) -> Result<()> {
-        if let Some(path) = choose(h)? {
+        if let Some(path) = choose(h, true)? {
             check_path::Root::resolve(&path, None)?;
             if let Some(i) = self.projects.iter().position(|p| p == &path) {
                 self.index = i;
@@ -270,11 +285,28 @@ impl Home {
                     tray::MODE_LABELS[self.mode]
                 }
             ),
-            11 => self.tr("Open monitor", "Открыть монитор").into(),
+            11 => self.tr("Open monitor", "Монитор").into(),
+            12 if self.queue.is_some() => self.tr("Cancel", "Отмена").into(),
             12 => if self.demo.is_some() {
-                self.tr("Running…", "Выполняется…")
+                self.tr("Running…", "Идёт демо")
             } else {
-                self.tr("Run demo", "Запустить демо")
+                self.tr("Run demo", "Демо")
+            }
+            .into(),
+            24 => if self.preview.is_some() {
+                self.tr("Viewing…", "Открыто")
+            } else {
+                self.tr("Live view…", "Просмотр…")
+            }
+            .into(),
+            23 => if self.queue.is_some() {
+                if self.paused {
+                    self.tr("Resume", "Продолжить")
+                } else {
+                    self.tr("Pause", "Пауза")
+                }
+            } else {
+                self.tr("Check folders", "Проверить")
             }
             .into(),
             13 => format!("{}     ▾", ai::NAMES[self.client]),
@@ -316,9 +348,13 @@ impl Home {
     }
     fn enabled(&self, id: i32) -> bool {
         match id {
-            11 | 12 => self.mode != 4 && (id != 12 || self.demo.is_none()),
+            11 => self.mode != 4,
+            12 => self.queue.is_some() || (self.mode != 4 && self.demo.is_none()),
+            13 | 14 | 20 if self.queue.is_some() => false,
             18 => self.update.is_none(),
             15 | 22 => !self.projects.is_empty(),
+            24 => self.mode != 4 && self.preview.is_none(),
+            23 => self.demo.is_none() && !self.projects.is_empty(),
             20 => self.projects.len() < 16,
             21 => !self.saved.is_empty(),
             16 => {
@@ -333,7 +369,7 @@ impl Home {
     }
     fn refresh(&self, h: HWND) {
         unsafe {
-            for id in 10..=22 {
+            for id in 10..=24 {
                 let b = GetDlgItem(h, id);
                 SetWindowTextW(b, wide(&self.label(id)).as_ptr());
                 windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(
@@ -410,8 +446,8 @@ impl Home {
             MUTED,
             Body,
             self.tr(
-                "Share check summaries only. Select a folder to replace or remove it.",
-                "Только итоги проверок. Нажмите на папку для замены или удаления.",
+                "Check folders locally. Connect to share summaries with an assistant.",
+                "Проверьте папки локально или подключите ИИ для доступа к итогам.",
             ),
         );
         let status = if self.client == 5 {
@@ -473,8 +509,71 @@ impl Home {
                 save(&self.file, "mode", json!(tray::MODES[mode]))?;
                 self.mode = mode;
             }
-            11 | 12 => {
-                launch(&["view", "dashboard"])?;
+            24 => {
+                if let Some(path) = choose(h, false)? {
+                    let args = view::shared(&path, 120)?;
+                    self.preview = Some(
+                        Command::new(env::current_exe()?)
+                            .arg("view")
+                            .args(args)
+                            .creation_flags(0x08000000)
+                            .spawn()?,
+                    );
+                    self.notice = self
+                        .tr("Read-only preview · up to 2 min", "Просмотр до 2 минут")
+                        .into();
+                }
+            }
+            12 | 23 if self.queue.is_some() => {
+                let cmd = if id == 12 {
+                    jobs::Control::Stop
+                } else if self.paused {
+                    jobs::Control::Resume
+                } else {
+                    jobs::Control::Pause
+                };
+                if self.queue.as_ref().unwrap().0.send(cmd).is_ok() {
+                    self.paused = id == 23 && !self.paused;
+                    self.notice = if id == 12 {
+                        self.tr("Cancelling…", "Остановка…")
+                    } else if self.paused {
+                        self.tr("Pause requested", "Запрошена пауза")
+                    } else {
+                        self.tr("Resuming…", "Продолжение…")
+                    }
+                    .into();
+                }
+            }
+            11 | 12 | 23 => {
+                if self.mode != 4 {
+                    launch(&["view", "dashboard"])?;
+                }
+                if id == 23 {
+                    let paths = self
+                        .projects
+                        .iter()
+                        .map(|p| p.to_str().map(String::from))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or("Path")?;
+                    let dir = self.file.parent().unwrap().to_owned();
+                    let cache = cache()?;
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    self.queue = Some((
+                        tx,
+                        std::thread::spawn(move || {
+                            match jobs::queue(&dir, &paths, &cache, Some(rx)) {
+                                Ok(Value::Null) => None,
+                                Ok(rows) => Some(
+                                    rows.as_array().unwrap().iter().all(|r| r["status"] == "ok"),
+                                ),
+                                Err(_) => Some(false),
+                            }
+                        }),
+                    ));
+                    self.notice = self
+                        .tr("Local checks in progress", "Идёт локальная проверка")
+                        .into();
+                }
                 if id == 12 {
                     self.demo = Some(launch(&["demo", "15"])?);
                     self.notice = self
@@ -607,10 +706,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             WM_COMMAND if !ptr.is_null() => {
                 let id = (w & 65535) as i32;
                 if id == 2 {
-                    DestroyWindow(h);
+                    PostMessageW(h, WM_CLOSE, 0, 0);
                     return 0;
                 }
-                if !(10..=22).contains(&id) {
+                if !(10..=24).contains(&id) {
                     return 0;
                 }
                 SetWindowLongPtrW(h, GWLP_USERDATA, 0);
@@ -679,7 +778,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 {
                     let result = home.update.take().and_then(|t| t.join().ok()).flatten();
                     home.notice = match result {
-                        Some(v) if version(&v) > version(env!("CARGO_PKG_VERSION")) => {
+                        Some(v)
+                            if version(&v)
+                                > version(env!("CARGO_PKG_VERSION").split('-').next().unwrap()) =>
+                        {
                             home.open_release = true;
                             format!("{}  {v}", home.tr("Update available", "Есть обновление"))
                         }
@@ -690,6 +792,39 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                                 .into()
                         }
                     };
+                    changed = true;
+                }
+                if let Some(preview) = &mut home.preview {
+                    if let Ok(Some(exit)) = preview.try_wait() {
+                        home.preview = None;
+                        home.notice = if exit.success() {
+                            home.tr("Preview closed", "Просмотр завершён")
+                        } else {
+                            home.tr("Window unavailable", "Окно недоступно")
+                        }
+                        .into();
+                        changed = true;
+                    }
+                }
+                if home
+                    .queue
+                    .as_ref()
+                    .is_some_and(|(_, job)| job.is_finished())
+                {
+                    let (_, job) = home.queue.take().unwrap();
+                    home.paused = false;
+                    home.notice = match job.join().unwrap_or(Some(false)) {
+                        Some(true) => home.tr("All folders passed", "Все папки проверены"),
+                        Some(false) => {
+                            home.tr("Check folders or active jobs", "Проверьте папки и задачи")
+                        }
+                        None => home.tr("Queue cancelled", "Очередь отменена"),
+                    }
+                    .into();
+                    if home.closing {
+                        DestroyWindow(h);
+                        return 0;
+                    }
                     changed = true;
                 }
                 if let Some(task) = &mut home.demo {
@@ -728,6 +863,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 EndPaint(h, &ps);
                 0
             }
+            WM_CLOSE if !ptr.is_null() && (*ptr).queue.is_some() => {
+                let home = &mut *ptr;
+                home.closing = true;
+                let _ = home.queue.as_ref().unwrap().0.send(jobs::Control::Stop);
+                ShowWindow(h, SW_HIDE);
+                0
+            }
             WM_DESTROY => {
                 PostQuitMessage(0);
                 0
@@ -754,6 +896,10 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         file,
         detected,
         demo: None,
+        queue: None,
+        paused: false,
+        closing: false,
+        preview: None,
         update: None,
         open_release: false,
     });
@@ -815,12 +961,14 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         SetWindowLongPtrW(h, GWLP_USERDATA, (&raw mut *home) as _);
         DwmSetWindowAttribute(h, 20, (&1i32 as *const i32).cast(), 4);
         for (id, x, y, width, height) in [
-            (10, 32, 165, 190, 44),
-            (11, 232, 165, 175, 44),
-            (12, 417, 165, 175, 44),
+            (10, 32, 165, 155, 44),
+            (11, 195, 165, 158, 44),
+            (24, 361, 165, 107, 44),
+            (12, 476, 165, 116, 44),
             (13, 32, 318, 202, 44),
-            (14, 32, 372, 418, 42),
-            (20, 460, 372, 132, 42),
+            (14, 32, 372, 279, 42),
+            (20, 319, 372, 126, 42),
+            (23, 453, 372, 139, 42),
             (15, 32, 424, 188, 42),
             (22, 228, 424, 108, 42),
             (21, 344, 424, 117, 42),
@@ -849,7 +997,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         }
         home.refresh(h);
         if test {
-            for id in 10..=22 {
+            for id in 10..=24 {
                 assert!(!GetDlgItem(h, id).is_null());
             }
             assert!(!home.enabled(16));
