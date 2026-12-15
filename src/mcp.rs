@@ -157,12 +157,20 @@ fn call(c: &Value, p: &Value) -> Result<Value> {
         }
         "check_project" => {
             let t = target("projects", "project")?;
-            Ok(text(scan::check(
+            let root = crate::check_path::Root::resolve(
                 Path::new(t["path"].as_str().ok_or("No path")?),
+                None,
+            )?;
+            let mut r = scan::check(
+                &root.path,
                 t["profile"].as_str().unwrap_or("Files"),
                 limit,
                 &cache()?,
-            )?))
+            )?;
+            if limit == 0 {
+                scan::compact(&mut r)
+            }
+            Ok(text(r))
         }
         "summarize_log" => Ok(text(scan::log(
             Path::new(target("logs", "log")?["path"].as_str().ok_or("No log")?),

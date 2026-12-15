@@ -47,7 +47,10 @@ pub fn open(p: &Path) -> Result<File> {
 #[cfg(windows)]
 pub fn open(p: &Path) -> Result<File> {
     local(p)?;
-    let f = File::open(p)?;
+    single(File::open(p)?)
+}
+#[cfg(windows)]
+pub fn single(f: File) -> Result<File> {
     if !f.metadata()?.is_file() {
         return Err("Expected file".into());
     }
@@ -115,11 +118,27 @@ fn ext(p: &Path) -> String {
         .to_string_lossy()
         .to_ascii_lowercase()
 }
-fn files(root: &Path, profile: &str) -> Result<BTreeMap<String, PathBuf>> {
+#[cfg(windows)]
+use crate::check_path::file as checked_file;
+#[cfg(unix)]
+use open as checked_file;
+#[cfg(windows)]
+pub fn compact(v: &mut Value) {
+    if let Some(o) = v.as_object_mut() {
+        o.retain(|k, x| match k.as_str() {
+            "files" | "issues" | "profile" | "baseline" => false,
+            "cached" | "errors" | "skip" | "changes" | "unsupported" => x != 0,
+            _ => true,
+        })
+    }
+}
+fn files(root: &Path, profile: &str, unsupported: &mut usize) -> Result<BTreeMap<String, PathBuf>> {
     let mut stack = vec![root.to_owned()];
     let mut files = BTreeMap::new();
     let secret = Regex::new("(?i)secret|credential|password|token|private.key|appsettings")?;
     while let Some(dir) = stack.pop() {
+        #[cfg(windows)]
+        let _pin = crate::check_path::Root::resolve(&dir, None)?;
         for item in fs::read_dir(dir)? {
             let item = item?;
             let p = item.path();
@@ -175,7 +194,9 @@ fn files(root: &Path, profile: &str) -> Result<BTreeMap<String, PathBuf>> {
                 }
                 _ => false,
             };
-            if allowed {
+            if !allowed {
+                *unsupported += 1;
+            } else {
                 files.insert(key, p);
                 if files.len() > 15000 {
                     return Err("Too many files".into());
@@ -190,7 +211,8 @@ pub fn check(root: &Path, profile: &str, limit: usize, cache: &Path) -> Result<V
     if !matches!(profile, "Files" | "Skyrim" | "RimWorld" | "Auto") {
         return Err("Invalid profile".into());
     }
-    let files = files(root, profile)?;
+    let mut unsupported = 0;
+    let files = files(root, profile, &mut unsupported)?;
     let profile = if profile != "Auto" {
         profile
     } else if files.values().any(|p| {
@@ -221,8 +243,17 @@ pub fn check(root: &Path, profile: &str, limit: usize, cache: &Path) -> Result<V
     let mut changes = vec![];
     let mut issues = vec![];
     let (mut cached, mut skip) = (0, 0);
+    #[cfg(windows)]
+    let mut parent: Option<crate::check_path::Root> = None;
     for (name, p) in &files {
-        let mut f = open(p)?;
+        #[cfg(windows)]
+        {
+            let dir = p.parent().ok_or("Missing parent")?;
+            if parent.as_ref().is_none_or(|d| d.path != dir) {
+                parent = Some(crate::check_path::Root::resolve(dir, None)?);
+            }
+        }
+        let mut f = checked_file(p)?;
         let size = f.metadata()?.len();
         let cap = match ext(p).as_str() {
             "dll" => 4096,
@@ -240,9 +271,12 @@ pub fn check(root: &Path, profile: &str, limit: usize, cache: &Path) -> Result<V
         let russian = name.to_ascii_lowercase().ends_with("_russian.txt");
         if russian {
             let en = format!("{}_english.txt", &name[..name.len() - 12]);
-            if let Some((_, src)) = files.iter().find(|(k, _)| k.eq_ignore_ascii_case(&en)) {
+            if let Some((_, src)) = files
+                .iter()
+                .find(|(k, src)| k.eq_ignore_ascii_case(&en) && src.parent() == p.parent())
+            {
                 let mut bytes = Vec::new();
-                open(src)?.take(MAX + 1).read_to_end(&mut bytes)?;
+                checked_file(src)?.take(MAX + 1).read_to_end(&mut bytes)?;
                 if bytes.len() as u64 <= MAX {
                     hash.update(size.to_le_bytes());
                     hash.update(&bytes);
@@ -290,6 +324,10 @@ pub fn check(root: &Path, profile: &str, limit: usize, cache: &Path) -> Result<V
         "ok"
     };
     let mut report = json!({"status":status,"done":files.len(),"cached":cached,"errors":issues.len(),"skip":skip,"baseline":baseline,"changes":changes.len(),"profile":profile});
+    report["unsupported"] = json!(unsupported);
+    if files.is_empty() {
+        report["reason"] = json!("No supported files")
+    }
     if limit > 0 {
         changes.truncate(limit);
         issues.truncate(limit);

@@ -98,6 +98,8 @@ Before a build, check the JSON and XML files in a configuration directory. Run t
 SideLab.exe check C:\Projects\Example\config Files
 ```
 
+Add `--brief` for a compact summary. An empty result includes a reason and a count of unsupported files. Windows rejects linked paths by default. See [local junction checks](RUST.md) to allow one verified mapping for a single scan.
+
 The first run establishes a baseline. Later runs reuse successful checks for unchanged files. Look at `changes` to see how many files changed and `cached` to see how many checks SideLab reused.
 
 A zero exit code means the selected checks passed. For any other result, inspect `status`, `issues` and `skip`. If the selection is empty, check the directory and file extensions. Run your application's tests to verify that it accepts the configuration.

@@ -84,6 +84,7 @@ impl Canvas {
             Some("running") => ("Running", accent),
             Some("ok") => ("Completed", 0x91c9ac),
             Some("error") => ("Error", 0xf09d97),
+            Some("empty") => ("Empty", muted),
             Some("skip") => ("Items skipped", muted),
             _ => ("Idle", muted),
         };

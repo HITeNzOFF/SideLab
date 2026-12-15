@@ -241,10 +241,20 @@ fn archive(dir: &Path, s: &Value) -> Result<()> {
     }
     Ok(())
 }
-pub fn check(dir: &Path, root: &Path, profile: &str, cache: &Path) -> Result<Value> {
+pub fn check(
+    dir: &Path,
+    root: &Path,
+    profile: &str,
+    cache: &Path,
+    #[cfg(windows)] pair: Option<(&Path, &Path)>,
+) -> Result<Value> {
     let _lock = lock(dir)?;
     let mut s = json!({"project":"SideLab","task":format!("Check · {profile}"),"status":"running","start":now(),"lines":[],"output":0});
     write(dir, &mut s)?;
+    #[cfg(windows)]
+    let result = crate::check_path::Root::resolve(root, pair)
+        .and_then(|d| crate::scan::check(&d.path, profile, 4, cache));
+    #[cfg(unix)]
     let result = crate::scan::check(root, profile, 4, cache);
     if let Ok(r) = &result {
         s["status"] = r["status"].clone();
@@ -253,20 +263,38 @@ pub fn check(dir: &Path, root: &Path, profile: &str, cache: &Path) -> Result<Val
             r["profile"].as_str().unwrap_or(profile)
         ));
         s["output"] = r["done"].clone();
+        s["errors"] = r["errors"].clone();
+        s["unsupported"] = r["unsupported"].clone();
         s["lines"] = json!([
             [
                 "",
                 "info",
-                format!("Files {}    Changes {}", r["done"], r["changes"])
+                if r["status"] == "empty" {
+                    "No supported files".to_string()
+                } else {
+                    format!("Files {}    Changes {}", r["done"], r["changes"])
+                }
             ],
             [
                 "",
                 "info",
-                format!("Errors {}    Skipped {}", r["errors"], r["skip"])
+                format!(
+                    "Errors {}    Skipped {}    Unsupported {}",
+                    r["errors"], r["skip"], r["unsupported"]
+                )
             ]
         ]);
     } else {
-        s["status"] = json!("error")
+        s["status"] = json!("error");
+        #[cfg(windows)]
+        if let Some(b) = result
+            .as_ref()
+            .err()
+            .and_then(|e| e.downcast_ref::<crate::check_path::Blocked>())
+        {
+            s["code"] = b.0["code"].clone();
+            s["lines"] = json!([["", "error", "Linked path. Verify the physical directory."]]);
+        }
     }
     write(dir, &mut s)?;
     archive(dir, &s)?;

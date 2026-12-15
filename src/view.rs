@@ -376,6 +376,7 @@ fn draw(dc: HDC, r: RECT, s: &serde_json::Value) {
         "running" => ("Running", accent),
         "error" => ("Error", 0x979df0),
         "skip" => ("Items skipped", muted),
+        "empty" => ("Empty", muted),
         "idle" => ("Idle", muted),
         _ => ("Stopped", muted),
     };

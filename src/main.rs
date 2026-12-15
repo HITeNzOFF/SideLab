@@ -1,3 +1,4 @@
+mod check_path;
 mod formats;
 mod jobs;
 mod mcp;
@@ -77,7 +78,7 @@ fn main() -> Result<()> {
         }
         Ok(dir)
     };
-    let usage = "Use demo [SECONDS] | watch LABEL EXE [ARG...] | history | report | view dashboard | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] | settings | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|vscode] | mcp CONFIG";
+    let usage = "Use demo [SECONDS] | watch LABEL EXE [ARG...] | history | report | view dashboard | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|vscode] | mcp CONFIG";
     match args.first().map(String::as_str) {
         Some("view" | "view-check") => {
             view::run(file.clone(), &args[1..], args[0] == "view-check", vm_dir()?)?
@@ -107,13 +108,43 @@ fn main() -> Result<()> {
         Some("report") => println!("{}", read(&file.with_file_name("current.json"))?),
         Some("vm-guard") if args.len() == 2 => vm::guard(&vm_dir()?, args[1].parse()?)?,
         Some("guest") if args.len() > 1 => vm::guest(&vm_dir()?, &args[1..])?,
-        Some("check") if (2..=3).contains(&args.len()) => {
-            let r = jobs::check(
+        Some("check") if args.len() >= 2 => {
+            let mut opts = &args[2..];
+            let profile = if opts.first().is_some_and(|s| !s.starts_with("--")) {
+                let s = &opts[0];
+                opts = &opts[1..];
+                s.as_str()
+            } else {
+                "Auto"
+            };
+            let brief = opts.last().is_some_and(|s| s == "--brief");
+            if brief {
+                opts = &opts[..opts.len() - 1]
+            }
+            let pair = match opts {
+                [] => None,
+                [flag, a, b] if flag == "--junction" => Some((Path::new(a), Path::new(b))),
+                _ => return Err(usage.into()),
+            };
+            let mut r = match jobs::check(
                 file.parent().unwrap(),
                 Path::new(&args[1]),
-                args.get(2).map(String::as_str).unwrap_or("Auto"),
+                profile,
                 &cache()?,
-            )?;
+                pair,
+            ) {
+                Ok(report) => report,
+                Err(e) => {
+                    if let Some(b) = e.downcast_ref::<check_path::Blocked>() {
+                        b.0.clone()
+                    } else {
+                        return Err(e);
+                    }
+                }
+            };
+            if brief {
+                scan::compact(&mut r)
+            }
             println!("{r}");
             if r["status"] != "ok" {
                 std::process::exit(1)
