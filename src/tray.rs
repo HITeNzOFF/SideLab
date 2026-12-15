@@ -169,7 +169,7 @@ pub fn run(file: PathBuf) -> Result<()> {
             uID: 1,
             uFlags: NIF_ICON | NIF_TIP | NIF_MESSAGE,
             uCallbackMessage: WM_APP,
-            hIcon: LoadIconW(null_mut(), IDI_APPLICATION),
+            hIcon: LoadIconW(instance, 1 as _),
             ..Default::default()
         };
         let tip = wide("SideLab · Settings");

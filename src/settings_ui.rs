@@ -130,6 +130,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         let wc = WNDCLASSW {
             lpfnWndProc: Some(callback),
             hInstance: instance,
+            hIcon: LoadIconW(instance, 1 as _),
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
             hbrBackground: brush,
             lpszClassName: class.as_ptr(),

@@ -348,3 +348,24 @@ fn mcp_targets() {
         "{out}"
     );
 }
+#[test]
+fn dashboard_demo() {
+    // Use a clean installation so this test never replaces a real task report.
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("SideLab.exe");
+    fs::copy(EXE, &exe).unwrap();
+    let output = Command::new(exe).args(["demo", "0"]).output().unwrap();
+    assert!(output.status.success());
+    let data: Value =
+        serde_json::from_slice(&fs::read(tmp.path().join("work/current.json")).unwrap()).unwrap();
+    assert_eq!(data["total"], 24);
+    assert_eq!(data["output"], 24);
+    let rows = data["lines"].as_array().unwrap();
+    assert_eq!(rows.len(), 8);
+    assert!(
+        rows[1..7]
+            .iter()
+            .all(|r| r[1] == "ok" && r[2].as_str().unwrap().ends_with("4 / 4 checks"))
+    );
+    assert_eq!(rows[7][1], "ok");
+}

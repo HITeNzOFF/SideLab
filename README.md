@@ -57,7 +57,9 @@ echo Exit code %ERRORLEVEL%
 "%USERPROFILE%\SideLab\SideLab.exe" history
 ```
 
-SideLab captures stdout and stderr, counts output lines and returns the child process's exit code. The dashboard shows the task title and counters. It displays individual steps for the built-in demo. For normal jobs, configure your build tool to write a log if you need the full output later.
+SideLab captures stdout and stderr, counts output lines and returns the child process's exit code. The task log keeps timestamps, output counts and the exit result. Command output stays private. Configure your build tool to write a log if you need the full output later. The built-in demo groups 24 checks by operation and shows a percentage. Commands with an unknown duration show activity and elapsed time instead.
+
+On wide displays, the monitor shows four recent tasks and the last 60 CPU and memory samples from the system running the task. These are system-wide readings. Compact mode prioritizes the current task and its latest events.
 
 ```bat
 "%USERPROFILE%\SideLab\SideLab.exe" log C:\Logs\build.log

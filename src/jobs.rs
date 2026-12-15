@@ -6,7 +6,7 @@ use std::{
     process::{Command, Stdio},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
-fn now() -> f64 {
+pub fn now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -54,7 +54,7 @@ pub fn demo(dir: &Path, seconds: u64) -> Result<i32> {
     run(
         dir,
         &[
-            "SideLab · 24 checks".into(),
+            "Runtime self-test".into(),
             std::env::current_exe()?.to_str().ok_or("Path")?.into(),
             "demo-worker".into(),
             seconds.to_string(),
@@ -86,46 +86,54 @@ pub fn demo_worker(seconds: u64) -> Result<()> {
                     h.update(chunk)
                 }
                 assert_eq!(h.finalize(), Sha256::digest(b));
-                "SHA-256"
+                "SHA-256 digest"
             }
             1 => {
                 assert_eq!(String::from_utf8(b.to_vec())?, text);
-                "UTF-8"
+                "UTF-8 encoding"
             }
             2 => {
                 assert_eq!(
                     serde_json::from_slice::<String>(&serde_json::to_vec(&text)?)?,
                     text
                 );
-                "JSON"
+                "JSON serialization"
             }
             3 => {
                 let mut e = GzEncoder::new(vec![], Compression::fast());
                 e.write_all(b)?;
                 GzDecoder::new(&e.finish()?[..]).read_to_end(&mut decoded)?;
                 assert_eq!(b, decoded);
-                "Gzip"
+                "Gzip compression"
             }
             4 => {
                 let codec = base64::engine::general_purpose::STANDARD;
                 assert_eq!(codec.decode(codec.encode(b))?, b);
-                "Base64"
+                "Base64 encoding"
             }
             _ => {
                 let mut e = ZlibEncoder::new(vec![], Compression::fast());
                 e.write_all(b)?;
                 ZlibDecoder::new(&e.finish()?[..]).read_to_end(&mut decoded)?;
                 assert_eq!(b, decoded);
-                "Zlib"
+                "Zlib compression"
             }
         };
-        println!("{:02} / 24    {step}    ✓", i + 1);
+
         std::thread::sleep(
             std::time::Duration::from_millis(seconds * 1000 * (i + 1) / 24)
                 .saturating_sub(start.elapsed()),
-        )
+        );
+        println!("{step}");
     }
     Ok(())
+}
+fn event(s: &mut Value, kind: &str, message: &str) {
+    let rows = s["lines"].as_array_mut().unwrap();
+    if rows.len() >= 10 {
+        rows.remove(0);
+    }
+    rows.push(json!([now(), kind, message]));
 }
 fn run(dir: &Path, args: &[String], demo: bool) -> Result<i32> {
     let title = args.first().ok_or("Expected task")?;
@@ -134,6 +142,10 @@ fn run(dir: &Path, args: &[String], demo: bool) -> Result<i32> {
     }
     let _lock = lock(dir)?;
     let mut s = json!({"project":"SideLab","profile":std::env::consts::OS,"task":title,"status":"running","start":now(),"pid":std::process::id(),"lines":[],"output":0,"errors":0,"skip":0,"changes":[],"issues":[]});
+    if demo {
+        s["total"] = json!(24);
+    }
+    event(&mut s, "info", "Task started");
     write(dir, &mut s)?;
     let mut run = || -> Result<i32> {
         let (reader, writer) = std::io::pipe()?;
@@ -162,18 +174,26 @@ fn run(dir: &Path, args: &[String], demo: bool) -> Result<i32> {
             n += 1;
             s["output"] = json!(n);
             if demo {
-                let lines = s["lines"].as_array_mut().unwrap();
-                if lines.len() >= 10 {
-                    lines.remove(0);
+                // Four runs per codec. Keep one row per group.
+                if (n - 1) % 4 != 0 {
+                    s["lines"].as_array_mut().unwrap().pop();
                 }
-                lines.push(json!([
-                    "",
-                    "progress",
-                    String::from_utf8_lossy(&buf).trim()
-                ]));
+                let name = String::from_utf8_lossy(&buf);
+                event(
+                    &mut s,
+                    if n % 4 == 0 { "ok" } else { "progress" },
+                    &format!("{}    ·    {} / 4 checks", name.trim(), (n - 1) % 4 + 1),
+                );
                 write(dir, &mut s)?;
             } else if n == 1 || last.elapsed().as_secs() >= 1 {
-                s["lines"] = json!([["", "progress", format!("Lines received: {n}")]]);
+                event(
+                    &mut s,
+                    "info",
+                    &format!(
+                        "Received {n} output {}",
+                        if n == 1 { "line" } else { "lines" }
+                    ),
+                );
                 write(dir, &mut s)?;
                 last = Instant::now()
             }
@@ -186,8 +206,22 @@ fn run(dir: &Path, args: &[String], demo: bool) -> Result<i32> {
     s["status"] = json!(if code == 0 { "ok" } else { "error" });
     s["errors"] = json!(u8::from(code != 0));
     s["exit"] = json!(code);
-    if !demo || code != 0 {
-        s["lines"] = json!([["", "info", format!("Exit code: {code}")]]);
+    if result.is_err() {
+        event(&mut s, "error", "Could not run task");
+    } else if code != 0 {
+        event(&mut s, "error", &format!("Process exited with code {code}"));
+    } else if demo {
+        event(&mut s, "ok", "All 24 checks passed");
+    } else {
+        let n = s["output"].as_u64().unwrap_or(0);
+        event(
+            &mut s,
+            "ok",
+            &format!(
+                "Process completed    ·    Exit code 0    ·    {n} output {}",
+                if n == 1 { "line" } else { "lines" }
+            ),
+        );
     }
     write(dir, &mut s)?;
     archive(dir, &s)?;
@@ -204,6 +238,8 @@ fn monitor() -> Result<()> {
     assert_eq!(watch(dir.path(), &args.map(String::from))?, 7);
     let h = history(dir.path())?;
     assert_eq!(h[0]["output"], 1);
+    assert_eq!(h[0]["lines"][2][1], "error");
+    assert!(h[0]["lines"][0][0].is_number());
     assert!(!h[0].to_string().contains("private"));
     Ok(())
 }
@@ -250,6 +286,7 @@ pub fn check(
 ) -> Result<Value> {
     let _lock = lock(dir)?;
     let mut s = json!({"project":"SideLab","task":format!("Check · {profile}"),"status":"running","start":now(),"lines":[],"output":0});
+    event(&mut s, "info", "Project scan started");
     write(dir, &mut s)?;
     #[cfg(windows)]
     let result = crate::check_path::Root::resolve(root, pair)
@@ -265,27 +302,41 @@ pub fn check(
         s["output"] = r["done"].clone();
         s["errors"] = r["errors"].clone();
         s["unsupported"] = r["unsupported"].clone();
-        s["lines"] = json!([
-            [
-                "",
+        if r["status"] == "empty" {
+            event(&mut s, "info", "No supported files");
+        } else {
+            event(
+                &mut s,
                 "info",
-                if r["status"] == "empty" {
-                    "No supported files".to_string()
-                } else {
-                    format!("Files {}    Changes {}", r["done"], r["changes"])
-                }
-            ],
-            [
-                "",
+                &format!(
+                    "Files checked    {}    ·    Cached    {}",
+                    r["done"], r["cached"]
+                ),
+            );
+            event(
+                &mut s,
                 "info",
-                format!(
-                    "Errors {}    Skipped {}    Unsupported {}",
-                    r["errors"], r["skip"], r["unsupported"]
-                )
-            ]
-        ]);
+                &format!(
+                    "Changes    {}    ·    Unsupported    {}",
+                    r["changes"], r["unsupported"]
+                ),
+            );
+        }
+        let status = if r["status"] == "ok" {
+            "ok"
+        } else if r["status"] == "error" {
+            "error"
+        } else {
+            "info"
+        };
+        event(
+            &mut s,
+            status,
+            &format!("Errors    {}    ·    Skipped    {}", r["errors"], r["skip"]),
+        );
     } else {
         s["status"] = json!("error");
+        event(&mut s, "error", "Project scan failed");
         #[cfg(windows)]
         if let Some(b) = result
             .as_ref()
@@ -293,7 +344,11 @@ pub fn check(
             .and_then(|e| e.downcast_ref::<crate::check_path::Blocked>())
         {
             s["code"] = b.0["code"].clone();
-            s["lines"] = json!([["", "error", "Linked path. Verify the physical directory."]]);
+            event(
+                &mut s,
+                "error",
+                "Linked path. Verify the physical directory.",
+            );
         }
     }
     write(dir, &mut s)?;

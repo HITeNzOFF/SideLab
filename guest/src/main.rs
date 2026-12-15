@@ -1,4 +1,6 @@
 mod access;
+#[path = "../../src/dashboard.rs"]
+mod dashboard;
 mod desktop;
 use base64::Engine;
 use serde_json::{Value, json};
@@ -268,6 +270,7 @@ fn main() -> Result<()> {
         )?),
         Some("demo-worker") => jobs::demo_worker(a.get(1).ok_or("Duration")?.parse()?)?,
         Some("watch") => std::process::exit(jobs::watch(&dir, &a[1..])?),
+        Some("report-stream") => dashboard::stream(&dir)?,
         Some("history") => println!("{}", json!(jobs::history(&dir)?)),
         Some("report") => println!("{}", fs::read_to_string(dir.join("current.json"))?),
         Some("window") => window(&a[1..])?,

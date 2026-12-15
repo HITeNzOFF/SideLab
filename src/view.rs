@@ -182,9 +182,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 let dc = BeginPaint(h, &mut paint);
                 let mut r = RECT::default();
                 GetClientRect(h, &mut r);
-                let brush = CreateSolidBrush(0x110f0e);
-                FillRect(dc, &r, brush);
-                DeleteObject(brush);
                 if let Ok(frame) = IMAGE.lock() {
                     if let Some(f) = frame.as_ref() {
                         if let Some(report) = &f.report {
@@ -192,6 +189,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                             EndPaint(h, &paint);
                             return 0;
                         }
+                        let brush = CreateSolidBrush(0x110f0e);
+                        FillRect(dc, &r, brush);
+                        DeleteObject(brush);
                         let (x, y) = (f.i.bmiHeader.biWidth, -f.i.bmiHeader.biHeight);
                         let scale = (r.right as f64 / x as f64).min(r.bottom as f64 / y as f64);
                         let (width, height) =
@@ -250,7 +250,7 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
         if args == ["dashboard-guest"] {
             let (lease, mut ssh) = vm::connect(&vm_dir)?;
             drop(lease);
-            ssh.arg("cd ~/.local/lab && while :; do if test -s current.json; then base64 -w0 current.json; fi; echo; sleep 1; done");
+            ssh.arg("cd ~/.local/lab && { ./sidelab-guest report-stream 2>/dev/null || while :; do if test -s current.json; then base64 -w0 current.json; fi; echo; sleep 1; done; }");
             ssh
         } else {
             let mut c = Command::new(std::env::current_exe()?);
@@ -288,6 +288,7 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(proc),
                 hInstance: inst,
+                hIcon: LoadIconW(inst, 1 as _),
                 lpszClassName: class.as_ptr(),
                 hCursor: LoadCursorW(null_mut(), IDC_ARROW),
                 ..Default::default()
@@ -298,7 +299,7 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
             let h = CreateWindowExW(
                 0,
                 class.as_ptr(),
-                tray::wide("SideLab — Preview").as_ptr(),
+                tray::wide("SideLab — Monitor").as_ptr(),
                 WS_OVERLAPPEDWINDOW,
                 0,
                 0,
@@ -359,35 +360,71 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
     let _ = child.wait();
     result
 }
-fn draw(dc: HDC, r: RECT, s: &serde_json::Value) {
-    let w = r.right;
-    let h = r.bottom;
-    if w < 100 || h < 80 {
-        return;
+use crate::dashboard::{self, Style, Surface};
+struct Canvas(HDC);
+fn rgb(c: u32) -> u32 {
+    c.swap_bytes() >> 8
+}
+impl Surface for Canvas {
+    fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
+        unsafe {
+            let brush = GetStockObject(DC_BRUSH);
+            SetDCBrushColor(self.0, rgb(color));
+            FillRect(
+                self.0,
+                &RECT {
+                    left: x,
+                    top: y,
+                    right: x + w,
+                    bottom: y + h,
+                },
+                brush,
+            );
+        }
     }
-    let margin = (w / 20).clamp(12, 96);
-    let size = (h / 46).clamp(14, 24);
-    let ink = 0xe9e5e3;
-    let muted = 0xaea5a1;
-    let accent = 0xf7bbb4;
-    let status = s["status"].as_str().unwrap_or("idle");
-    let (label, color) = match status {
-        "ok" => ("Completed", 0xacc991),
-        "running" => ("Running", accent),
-        "error" => ("Error", 0x979df0),
-        "skip" => ("Items skipped", muted),
-        "empty" => ("Empty", muted),
-        "idle" => ("Idle", muted),
-        _ => ("Stopped", muted),
-    };
-    unsafe {
-        let text = |x: i32, y: i32, right: i32, height: i32, bold: bool, c: u32, t: &str| {
+    fn logo(&mut self, x: i32, y: i32, size: i32) {
+        unsafe {
+            let icon = LoadImageW(
+                GetModuleHandleW(null()),
+                1 as _,
+                IMAGE_ICON,
+                size,
+                size,
+                LR_SHARED,
+            );
+            DrawIconEx(self.0, x, y, icon, size, size, 0, null_mut(), DI_NORMAL);
+        }
+    }
+    fn text(
+        &mut self,
+        x: i32,
+        y: i32,
+        right: i32,
+        size: i32,
+        color: u32,
+        style: Style,
+        text: &str,
+    ) {
+        if right <= x || text.is_empty() {
+            return;
+        }
+        unsafe {
+            let dc = self.0;
+            let name = match style {
+                Style::Time => "Consolas",
+                Style::Title => "Segoe UI Semibold",
+                _ => "Segoe UI",
+            };
             let font = CreateFontW(
-                -height,
+                -size,
                 0,
                 0,
                 0,
-                if bold { 600 } else { 400 },
+                if matches!(style, Style::Title) {
+                    600
+                } else {
+                    400
+                },
                 0,
                 0,
                 0,
@@ -396,90 +433,51 @@ fn draw(dc: HDC, r: RECT, s: &serde_json::Value) {
                 0,
                 5,
                 0,
-                tray::wide("Segoe UI").as_ptr(),
+                tray::wide(name).as_ptr(),
             );
             let old = SelectObject(dc, font);
-            SetBkMode(dc, TRANSPARENT as i32);
-            SetTextColor(dc, c);
+            SetTextColor(dc, rgb(color));
             let mut area = RECT {
                 left: x,
-                top: y,
+                top: y - size,
                 right,
-                bottom: y + height * 2,
+                bottom: y + size,
             };
-            let mut chars = t.encode_utf16().take(512).collect::<Vec<_>>();
-            DrawTextW(
-                dc,
-                chars.as_mut_ptr(),
-                chars.len() as i32,
-                &mut area,
-                DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
-            );
+            let mut chars = text.encode_utf16().take(512).collect::<Vec<_>>();
+            let flags = DT_SINGLELINE
+                | DT_END_ELLIPSIS
+                | DT_NOPREFIX
+                | DT_VCENTER
+                | if matches!(style, Style::Right) {
+                    DT_RIGHT
+                } else {
+                    0
+                };
+            DrawTextW(dc, chars.as_mut_ptr(), chars.len() as i32, &mut area, flags);
             SelectObject(dc, old);
             DeleteObject(font);
-        };
-        let fill = |left, top, right, bottom, c| {
-            let b = CreateSolidBrush(c);
-            FillRect(
-                dc,
-                &RECT {
-                    left,
-                    top,
-                    right,
-                    bottom,
-                },
-                b,
-            );
-            DeleteObject(b);
-        };
-        let top = margin + size * 2;
-        text(margin, margin / 2, w / 2, size + 4, true, ink, "SideLab");
-        text(
-            w - margin - 7 * size,
-            margin / 2,
-            w - margin,
-            size,
-            false,
-            color,
-            label,
-        );
-        fill(margin, top, w - margin, h - margin, 0x1b1817);
-        let x = margin + size;
-        let edge = w - x;
-        text(
-            x,
-            top + size,
-            edge,
-            size + 6,
-            true,
-            ink,
-            s["task"].as_str().unwrap_or("No active tasks"),
-        );
-        let count = s["output"].as_u64().unwrap_or(0);
-        let desc = format!(
-            "{}   ·   Output lines  {count}   ·   Errors  {}",
-            s["profile"].as_str().unwrap_or("SideLab"),
-            s["errors"].as_u64().unwrap_or(0)
-        );
-        text(x, top + size * 3, edge, size, false, muted, &desc);
-        fill(x, top + size * 5, edge, top + size * 5 + 1, 0x393432);
-        let mut y = top + size * 6;
-        if let Some(lines) = s["lines"].as_array() {
-            let capacity = ((h - margin - y) / (size * 2)).max(0) as usize;
-            for row in lines.iter().skip(lines.len().saturating_sub(capacity)) {
-                let stamp = row[0].as_str().unwrap_or("");
-                let msg = row[2].as_str().unwrap_or("");
-                text(
-                    x,
-                    y,
-                    edge,
-                    size,
-                    false,
-                    if row[1] == "error" { 0x979df0 } else { ink },
-                    &format!("{stamp}   {msg}"),
-                );
-                y += 2 * size;
-            }
         }
+    }
+}
+fn draw(dc: HDC, r: RECT, s: &serde_json::Value) {
+    let (w, h) = (r.right, r.bottom);
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    unsafe {
+        let buf = CreateCompatibleDC(dc);
+        if buf.is_null() {
+            return;
+        }
+        let bitmap = CreateCompatibleBitmap(dc, w, h);
+        if !bitmap.is_null() {
+            let old = SelectObject(buf, bitmap);
+            SetBkMode(buf, TRANSPARENT as i32);
+            dashboard::draw(&mut Canvas(buf), w, h, s);
+            BitBlt(dc, 0, 0, w, h, buf, 0, 0, SRCCOPY);
+            SelectObject(buf, old);
+            DeleteObject(bitmap);
+        }
+        DeleteDC(buf);
     }
 }

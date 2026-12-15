@@ -1,6 +1,8 @@
-use crate::{Result, jobs};
+use crate::{
+    Result,
+    dashboard::{self, Style, Surface},
+};
 use fontdue::{Font, FontSettings};
-use serde_json::Value;
 use std::{
     fs,
     path::Path,
@@ -12,30 +14,105 @@ use x11rb::{
 };
 struct Canvas {
     font: Font,
+    bold: Font,
     pixels: Vec<u8>,
     w: usize,
     h: usize,
-    scale: f32,
 }
-impl Canvas {
-    fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, color: u32) {
+impl Surface for Canvas {
+    fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
         let c = color.to_le_bytes();
-        let p = |v: usize| (v as f32 * self.scale) as usize;
-        for row in p(y)..p(y + h).min(self.h) {
-            let a = (row * self.w + p(x).min(self.w)) * 4;
-            let b = (row * self.w + p(x + w).min(self.w)) * 4;
-            for pix in self.pixels[a..b].chunks_exact_mut(4) {
+        let left = x.clamp(0, self.w as i32) as usize;
+        let end = (x + w).clamp(0, self.w as i32) as usize;
+        if end <= left {
+            return;
+        }
+        for row in y.max(0) as usize..(y + h).clamp(0, self.h as i32) as usize {
+            for pix in
+                self.pixels[(row * self.w + left) * 4..(row * self.w + end) * 4].chunks_exact_mut(4)
+            {
                 pix.copy_from_slice(&c)
             }
         }
     }
-    fn text(&mut self, x: usize, y: usize, end: usize, size: usize, color: u32, text: &str) {
+    fn logo(&mut self, x: i32, y: i32, size: i32) {
+        // Horizontal spans of the three folds in assets/sidelab.svg.
+        for i in 0..size {
+            let v = i as f32 * 64. / size as f32;
+            let mut span = |a: f32, b: f32, color| {
+                let scale = size as f32 / 64.;
+                self.rect(
+                    x + (a * scale).round() as i32,
+                    y + i,
+                    ((b - a) * scale).round() as i32,
+                    1,
+                    color,
+                )
+            };
+            if (6.0..30.).contains(&v) {
+                span(
+                    22. - (v - 6.) * 17. / 24.,
+                    if v < 19. {
+                        62. - (v - 6.) * 9. / 13.
+                    } else {
+                        28. - (v - 19.) * 8. / 11.
+                    },
+                    0xc0c7ff,
+                );
+            }
+            if (20.0..44.).contains(&v) {
+                span(
+                    if v < 30. {
+                        12. - (v - 20.) * 0.7
+                    } else {
+                        5. + (v - 30.) * 47. / 14.
+                    },
+                    if v < 34. {
+                        12. + (v - 20.) * 47. / 14.
+                    } else {
+                        59. - (v - 34.) * 0.7
+                    },
+                    0x919ce6,
+                );
+            }
+            if (40.0..58.).contains(&v) {
+                span(
+                    if v < 45. {
+                        40. - (v - 40.) * 0.8
+                    } else {
+                        11. - (v - 45.) * 9. / 13.
+                    },
+                    if v < 44. {
+                        40. + (v - 40.) * 3.
+                    } else {
+                        52. - (v - 44.) * 10. / 14.
+                    },
+                    0x96ddc5,
+                );
+            }
+        }
+    }
+    fn text(&mut self, x: i32, y: i32, end: i32, size: i32, color: u32, style: Style, text: &str) {
+        let font = if matches!(style, Style::Title) {
+            &self.bold
+        } else {
+            &self.font
+        };
+        let size = size as f32 * 0.91;
         let c = color.to_le_bytes();
-        let mut left = (x as f32 * self.scale) as i32;
-        let baseline = (y as f32 * self.scale) as i32;
+        let mut left = x;
+        let baseline = y + (size * 0.36) as i32;
+        if matches!(style, Style::Right) {
+            let width = text
+                .chars()
+                .take(240)
+                .map(|ch| font.metrics(ch, size).advance_width.round() as i32)
+                .sum::<i32>();
+            left = x.max(end - width);
+        }
         for ch in text.chars().take(240) {
-            let (m, alpha) = self.font.rasterize(ch, size as f32 * self.scale);
-            if left + m.width as i32 > (end as f32 * self.scale) as i32 {
+            let (m, alpha) = font.rasterize(ch, size);
+            if left + m.width as i32 > end {
                 break;
             }
             for (j, a) in alpha.iter().enumerate() {
@@ -45,131 +122,12 @@ impl Canvas {
                     continue;
                 }
                 let offset = (py as usize * self.w + px as usize) * 4;
-                for k in 0..3 {
-                    let d = &mut self.pixels[offset + k];
-                    *d = ((c[k] as u32 * *a as u32 + *d as u32 * (255 - *a as u32)) / 255) as u8
+                for (d, src) in self.pixels[offset..offset + 3].iter_mut().zip(c) {
+                    *d = ((src as u32 * *a as u32 + *d as u32 * (255 - *a as u32)) / 255) as u8
                 }
             }
             left += m.advance_width.round() as i32;
         }
-    }
-    fn draw(&mut self, s: &Value, history: &[Value]) {
-        let ink = 0xe3e5e9;
-        let muted = 0xa1a5ae;
-        let accent = 0xb4bbf7;
-        self.rect(0, 0, 1600, 900, 0x0e0f11);
-        self.text(76, 67, 280, 29, ink, "SideLab");
-        self.text(262, 65, 620, 19, muted, "Debian   /   X11");
-        self.rect(76, 108, 1448, 712, 0x17181b);
-        self.rect(76, 108, 1448, 130, 0x1c1d21);
-        self.rect(76, 238, 1448, 1, 0x37383e);
-        self.rect(1055, 239, 1, 581, 0x34353b);
-        self.text(
-            118,
-            166,
-            1230,
-            32,
-            ink,
-            s["project"].as_str().unwrap_or("SideLab"),
-        );
-        self.text(
-            118,
-            206,
-            1250,
-            19,
-            muted,
-            s["task"].as_str().unwrap_or("Waiting for a task"),
-        );
-        let (label, col) = match s["status"].as_str() {
-            Some("running") => ("Running", accent),
-            Some("ok") => ("Completed", 0x91c9ac),
-            Some("error") => ("Error", 0xf09d97),
-            Some("empty") => ("Empty", muted),
-            Some("skip") => ("Items skipped", muted),
-            _ => ("Idle", muted),
-        };
-        self.text(1310, 182, 1500, 22, col, label);
-        self.text(118, 297, 490, 22, ink, "Progress");
-        self.text(
-            740,
-            297,
-            1030,
-            17,
-            muted,
-            &format!("Output lines   {}", s["output"].as_u64().unwrap_or(0)),
-        );
-        for (i, row) in s["lines"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .rev()
-            .take(10)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .enumerate()
-        {
-            self.text(
-                118,
-                355 + i * 43,
-                235,
-                16,
-                muted,
-                row[0].as_str().unwrap_or(""),
-            );
-            self.text(
-                244,
-                355 + i * 43,
-                1020,
-                18,
-                if row[1] == "error" { 0xf09d97 } else { ink },
-                row[2].as_str().unwrap_or(""),
-            )
-        }
-        self.text(1094, 297, 1500, 22, ink, "Recent tasks");
-        for (i, row) in history.iter().take(5).enumerate() {
-            self.text(
-                1094,
-                353 + i * 37,
-                1480,
-                17,
-                muted,
-                row["task"].as_str().unwrap_or(""),
-            )
-        }
-        self.rect(1094, 546, 386, 1, 0x34353b);
-        self.text(1094, 600, 1480, 22, ink, "Guest resources");
-        let mem = fs::read_to_string("/proc/meminfo").unwrap_or_default();
-        let kb = |key: &str| {
-            mem.lines()
-                .find(|l| l.starts_with(key))
-                .and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
-                .unwrap_or(0)
-        };
-        let total = kb("MemTotal:");
-        let used = total.saturating_sub(kb("MemAvailable:"));
-        self.text(
-            1094,
-            658,
-            1500,
-            18,
-            muted,
-            &format!("Memory     {} / {} MiB", used / 1024, total / 1024),
-        );
-        self.rect(1094, 682, 380, 3, 0x34353b);
-        self.rect(1094, 682, (380 * used / total.max(1)) as usize, 3, accent);
-        let load = fs::read_to_string("/proc/loadavg").unwrap_or_default();
-        self.text(
-            1094,
-            754,
-            1490,
-            18,
-            muted,
-            &format!(
-                "1-minute load average     {}",
-                load.split_whitespace().next().unwrap_or("—")
-            ),
-        );
     }
 }
 fn atom(c: &RustConnection, n: &[u8]) -> Result<u32> {
@@ -186,12 +144,17 @@ pub fn run(dir: &Path, test: bool) -> Result<()> {
         fs::read("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")?,
         FontSettings::default(),
     )?;
+    let mut monitor = dashboard::Monitor::default();
     let mut canvas = Canvas {
+        bold: Font::from_bytes(
+            fs::read("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+                .or_else(|_| fs::read("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"))?,
+            FontSettings::default(),
+        )?,
         font,
         pixels: vec![0; w as usize * h as usize * 4],
         w: w as usize,
         h: h as usize,
-        scale: (w as f32 / 1600.).min(h as f32 / 900.),
     };
     let win = c.generate_id()?;
     let gc = c.generate_id()?;
@@ -243,12 +206,8 @@ pub fn run(dir: &Path, test: bool) -> Result<()> {
     loop {
         let path = dir.join("current.json");
         let stamp = path.metadata().and_then(|m| m.modified()).ok();
-        if exposed || stamp != last || refresh.elapsed().as_secs() >= 5 {
-            let s = fs::read(path)
-                .ok()
-                .and_then(|b| serde_json::from_slice(&b).ok())
-                .unwrap_or(Value::Null);
-            canvas.draw(&s, &jobs::history(dir).unwrap_or_default());
+        if exposed || stamp != last || refresh.elapsed().as_secs() >= 1 {
+            dashboard::draw(&mut canvas, w as i32, h as i32, &monitor.sample(dir));
             let rows = (200000 / (4 * w as usize)).max(1);
             for (i, chunk) in canvas.pixels.chunks(rows * 4 * w as usize).enumerate() {
                 let cookie = c.put_image(

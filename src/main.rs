@@ -1,4 +1,5 @@
 mod check_path;
+mod dashboard;
 mod formats;
 mod jobs;
 mod mcp;
@@ -93,19 +94,7 @@ fn main() -> Result<()> {
             view::run(file.clone(), &args[1..], args[0] == "view-check", vm_dir()?)?
         }
         Some("import") => transfer::send(&vm_dir()?, &args[1..])?,
-        Some("report-stream") => {
-            use base64::Engine;
-            use std::io::Write;
-            loop {
-                let bytes = fs::read(file.with_file_name("current.json")).unwrap_or_default();
-                writeln!(
-                    std::io::stdout().lock(),
-                    "{}",
-                    base64::engine::general_purpose::STANDARD.encode(bytes)
-                )?;
-                std::thread::sleep(std::time::Duration::from_secs(1));
-            }
-        }
+        Some("report-stream") => dashboard::stream(file.parent().unwrap())?,
         Some("host") => println!("{}", window::host(&args[1..])?),
         Some("demo") => std::process::exit(jobs::demo(
             file.parent().unwrap(),
