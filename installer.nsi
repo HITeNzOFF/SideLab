@@ -11,10 +11,10 @@ InstallDirRegKey HKCU "${APPKEY}" "InstallLocation"
 Icon "assets\sidelab.ico"
 UninstallIcon "assets\sidelab.ico"
 SetCompressor /SOLID lzma
-VIProductVersion "0.5.0.0"
+VIProductVersion "0.5.1.0"
 VIAddVersionKey "ProductName" "SideLab"
 VIAddVersionKey "FileDescription" "SideLab for Windows"
-VIAddVersionKey "FileVersion" "0.5.0"
+VIAddVersionKey "FileVersion" "0.5.1"
 VIAddVersionKey "LegalCopyright" "SideLab contributors"
 !define MUI_ICON "assets\sidelab.ico"
 !define MUI_UNICON "assets\sidelab.ico"
@@ -31,6 +31,64 @@ LangString DesktopLink ${LANG_ENGLISH} "Desktop shortcut"
 LangString DesktopLink ${LANG_RUSSIAN} "Ярлык на рабочем столе"
 LangString Busy ${LANG_ENGLISH} "Close SideLab and its MCP sessions, then try again."
 LangString Busy ${LANG_RUSSIAN} "Закройте SideLab и его сеансы MCP и повторите попытку."
+
+!include "Win\COM.nsh"
+
+!macro CheckLink Folder
+  StrCpy $5 0
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
+  ${If} $0 P<> 0
+    ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1)'
+    ${If} $1 P<> 0
+      ${IPersistFile::Load} $1 '("${Folder}\$4.lnk",0).r2'
+      ${If} $2 = 0
+        ${IShellLink::GetPath} $0 '(.r3,${NSIS_MAX_STRLEN},0,4).r2'
+        ${If} $2 = 0
+        ${AndIf} $3 == "$INSTDIR\SideLabUI.exe"
+          ${IShellLink::GetArguments} $0 '(.r3,${NSIS_MAX_STRLEN}).r2'
+          ${If} $2 = 0
+          ${AndIf} $3 == ""
+            StrCpy $5 1
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+      ${IUnknown::Release} $1 ""
+    ${EndIf}
+    ${IUnknown::Release} $0 ""
+  ${EndIf}
+!macroend
+
+!macro AddLink Folder Key
+  ReadRegStr $4 HKCU "${APPKEY}" "${Key}"
+  StrCmp $4 "SideLab (installed)" alt${Key}
+  StrCpy $4 "SideLab"
+  IfFileExists "${Folder}\$4.lnk" 0 create${Key}
+  !insertmacro CheckLink "${Folder}"
+  StrCmp $5 1 record${Key}
+  alt${Key}:
+  StrCpy $4 "SideLab (installed)"
+  IfFileExists "${Folder}\$4.lnk" 0 create${Key}
+  !insertmacro CheckLink "${Folder}"
+  StrCmp $5 1 record${Key} done${Key}
+  create${Key}:
+  ClearErrors
+  CreateShortcut "${Folder}\$4.lnk" "$INSTDIR\SideLabUI.exe"
+  IfErrors done${Key}
+  record${Key}:
+  WriteRegStr HKCU "${APPKEY}" "${Key}" "$4"
+  done${Key}:
+!macroend
+
+!macro RemoveLink Folder Key
+  ReadRegStr $4 HKCU "${APPKEY}" "${Key}"
+  StrCmp $4 "SideLab" +2
+  StrCmp $4 "SideLab (installed)" 0 done${Key}
+  IfFileExists "${Folder}\$4.lnk" 0 done${Key}
+  !insertmacro CheckLink "${Folder}"
+  StrCmp $5 1 0 done${Key}
+  Delete "${Folder}\$4.lnk"
+  done${Key}:
+!macroend
 
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -55,7 +113,7 @@ FunctionEnd
   ready:
 !macroend
 
-Section "SideLab 0.5.0" core
+Section "SideLab 0.5.1" core
   SectionIn RO
   !insertmacro CheckFiles
   SetOutPath "$INSTDIR"
@@ -86,9 +144,22 @@ Section "SideLab 0.5.0" core
   FileClose $0
   langdone:
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\SideLab.lnk" "$INSTDIR\SideLabUI.exe"
+  !insertmacro AddLink "$SMPROGRAMS" MenuName
+  ; 0.5.0 did not store shortcut names. Remember its optional desktop link.
+  ReadRegStr $0 HKCU "${APPKEY}" "DisplayVersion"
+  ReadRegDWORD $1 HKCU "${APPKEY}" "DesktopLink"
+  ${If} $0 == "0.5.0"
+  ${AndIf} $1 == 1
+    StrCpy $4 "SideLab"
+    ${If} ${FileExists} "$DESKTOP\$4.lnk"
+      !insertmacro CheckLink "$DESKTOP"
+      ${If} $5 == 1
+        WriteRegStr HKCU "${APPKEY}" "DesktopName" "$4"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
   WriteRegStr HKCU "${APPKEY}" "DisplayName" "SideLab"
-  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.5.0"
+  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.5.1"
   WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${APPKEY}" "DisplayIcon" "$INSTDIR\SideLabUI.exe"
   WriteRegStr HKCU "${APPKEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
@@ -98,16 +169,13 @@ Section "SideLab 0.5.0" core
 SectionEnd
 
 Section /o "$(DesktopLink)" shortcut
-  CreateShortcut "$DESKTOP\SideLab.lnk" "$INSTDIR\SideLabUI.exe"
-  WriteRegDWORD HKCU "${APPKEY}" "DesktopLink" 1
+  !insertmacro AddLink "$DESKTOP" DesktopName
 SectionEnd
 
 Section "Uninstall"
   !insertmacro CheckFiles
-  ReadRegDWORD $0 HKCU "${APPKEY}" "DesktopLink"
-  StrCmp $0 1 0 +2
-  Delete "$DESKTOP\SideLab.lnk"
-  Delete "$SMPROGRAMS\SideLab.lnk"
+  !insertmacro RemoveLink "$DESKTOP" DesktopName
+  !insertmacro RemoveLink "$SMPROGRAMS" MenuName
   Delete "$INSTDIR\SideLab.exe"
   Delete "$INSTDIR\SideLabUI.exe"
   Delete "$INSTDIR\README.md"

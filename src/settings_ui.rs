@@ -116,7 +116,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
     let mut v = settings(&file)?;
     tray::FILE.set(file).map_err(|_| "Settings already open")?;
     unsafe {
-        let class = wide("SideLab.Settings.3");
+        let class = tray::class_name("Settings")?;
         if !test {
             let prev = FindWindowW(class.as_ptr(), null());
             if !prev.is_null() {

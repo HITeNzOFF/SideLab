@@ -118,7 +118,10 @@ struct Home {
     file: PathBuf,
     mode: usize,
     client: usize,
-    project: Option<PathBuf>,
+    projects: Vec<PathBuf>,
+    saved: Vec<PathBuf>,
+    index: usize,
+    custom: bool,
     ru: bool,
     notice: String,
     demo: Option<Child>,
@@ -134,6 +137,128 @@ const ACCENT: u32 = 0xc0c7ff;
 impl Home {
     fn tr<'a>(&self, en: &'a str, ru: &'a str) -> &'a str {
         if self.ru { ru } else { en }
+    }
+    fn select_client(&mut self, id: usize) {
+        self.client = id;
+        self.detected = std::array::from_fn(ai::detected);
+        let saved = ai::configured(id);
+        self.custom = saved.is_err();
+        self.saved = saved.unwrap_or_default();
+        self.projects = self.saved.clone();
+        self.index = 0;
+        self.notice.clear();
+    }
+    fn confirm(&self, h: HWND, remove: bool) -> Result<bool> {
+        let path = ai::location(self.client).ok_or("No settings folder")?;
+        let title = if remove {
+            self.tr(
+                "Remove SideLab from this client?",
+                "Отключить SideLab в этом клиенте?",
+            )
+        } else if self.saved.is_empty() {
+            self.tr(
+                "Allow checks for these folders?",
+                "Разрешить проверки этих папок?",
+            )
+        } else {
+            self.tr(
+                "Replace the entire shared folder list?",
+                "Заменить весь список доступных папок?",
+            )
+        };
+        let list = if remove { &self.saved } else { &self.projects };
+        let entries = list
+            .iter()
+            .enumerate()
+            .map(|(i, p)| format!("{}  —  {}", ai::alias(i), p.display()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let msg = format!(
+            "{title}\n\n{entries}\n\n{}\n\n{}",
+            path.display(),
+            self.tr(
+                "Existing settings are backed up. Reload the client to apply.",
+                "Сохраним резервную копию настроек. Перезапустите клиент."
+            )
+        );
+        Ok(unsafe {
+            MessageBoxW(
+                h,
+                wide(&msg).as_ptr(),
+                wide(ai::NAMES[self.client]).as_ptr(),
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
+            )
+        } == IDYES)
+    }
+    fn choose_folder(&mut self, h: HWND, add: bool) -> Result<()> {
+        if let Some(path) = choose(h)? {
+            check_path::Root::resolve(&path, None)?;
+            if let Some(i) = self.projects.iter().position(|p| p == &path) {
+                self.index = i;
+            } else if add || self.projects.is_empty() {
+                self.index = self.projects.len();
+                self.projects.push(path);
+            } else {
+                self.projects[self.index] = path;
+            }
+        }
+        Ok(())
+    }
+    fn folders_menu(&mut self, h: HWND) -> Result<()> {
+        if self.projects.is_empty() {
+            return self.choose_folder(h, true);
+        }
+        unsafe {
+            let menu = CreatePopupMenu();
+            let mut r = RECT::default();
+            GetWindowRect(GetDlgItem(h, 14), &mut r);
+            for (i, p) in self.projects.iter().enumerate() {
+                let name = format!("{}    {}", ai::alias(i), p.display()).replace('&', "&&");
+                AppendMenuW(
+                    menu,
+                    if self.index == i {
+                        MF_CHECKED
+                    } else {
+                        MF_STRING
+                    },
+                    i + 1,
+                    wide(&name).as_ptr(),
+                );
+            }
+            AppendMenuW(menu, MF_SEPARATOR, 0, null());
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                100,
+                wide(self.tr("Replace selected folder…", "Заменить выбранную папку…")).as_ptr(),
+            );
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                101,
+                wide(self.tr("Remove selected folder", "Убрать выбранную папку")).as_ptr(),
+            );
+            let choice = TrackPopupMenu(
+                menu,
+                TPM_RETURNCMD | TPM_NONOTIFY,
+                r.left,
+                r.bottom,
+                0,
+                h,
+                null(),
+            );
+            DestroyMenu(menu);
+            match choice {
+                1..=16 => self.index = choice as usize - 1,
+                100 => self.choose_folder(h, false)?,
+                101 => {
+                    self.projects.remove(self.index);
+                    self.index = 0;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
     fn label(&self, id: i32) -> String {
         match id {
@@ -154,9 +279,9 @@ impl Home {
             .into(),
             13 => format!("{}     ▾", ai::NAMES[self.client]),
             14 => self
-                .project
-                .as_ref()
-                .map(|p| p.display().to_string())
+                .projects
+                .get(self.index)
+                .map(|p| format!("▾  {}  ·  {}", ai::alias(self.index), p.display()))
                 .unwrap_or_else(|| {
                     self.tr("Choose a project folder…", "Выбрать папку проекта…")
                         .into()
@@ -167,7 +292,15 @@ impl Home {
                 self.tr("Copy config", "Копировать настройки")
             }
             .into(),
-            16 => self.tr("Connect…", "Подключить…").into(),
+            16 => if self.saved.is_empty() {
+                self.tr("Connect…", "Подключить…")
+            } else {
+                self.tr("Save folders…", "Сохранить…")
+            }
+            .into(),
+            20 => self.tr("+ Add folder", "+ Папка").into(),
+            21 => self.tr("Disconnect…", "Отключить…").into(),
+            22 => self.tr("Test MCP", "Тест MCP").into(),
             17 => self.tr("Settings", "Настройки").into(),
             18 => if self.open_release {
                 self.tr("Latest release ↗", "Открыть релиз ↗")
@@ -185,14 +318,22 @@ impl Home {
         match id {
             11 | 12 => self.mode != 4 && (id != 12 || self.demo.is_none()),
             18 => self.update.is_none(),
-            15 => self.project.is_some(),
-            16 => self.project.is_some() && self.client < 4 && self.detected[self.client],
+            15 | 22 => !self.projects.is_empty(),
+            20 => self.projects.len() < 16,
+            21 => !self.saved.is_empty(),
+            16 => {
+                !self.projects.is_empty()
+                    && self.projects != self.saved
+                    && !self.custom
+                    && self.client < 4
+                    && self.detected[self.client]
+            }
             _ => true,
         }
     }
     fn refresh(&self, h: HWND) {
         unsafe {
-            for id in 10..=19 {
+            for id in 10..=22 {
                 let b = GetDlgItem(h, id);
                 SetWindowTextW(b, wide(&self.label(id)).as_ptr());
                 windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(
@@ -269,8 +410,8 @@ impl Home {
             MUTED,
             Body,
             self.tr(
-                "Share check summaries for one folder. No desktop control.",
-                "Только итоги проверок одной папки. Без управления окнами.",
+                "Share check summaries only. Select a folder to replace or remove it.",
+                "Только итоги проверок. Нажмите на папку для замены или удаления.",
             ),
         );
         let status = if self.client == 5 {
@@ -279,6 +420,23 @@ impl Home {
             self.tr(
                 "Paste the command into PowerShell",
                 "Вставьте команду в PowerShell",
+            )
+        } else if self.custom {
+            self.tr(
+                "Custom config · read only",
+                "Своя конфигурация · только чтение",
+            )
+        } else if !self.saved.is_empty() && self.projects.is_empty() {
+            self.tr(
+                "Use Disconnect to remove all folders",
+                "Чтобы убрать все папки, нажмите «Отключить»",
+            )
+        } else if !self.saved.is_empty() && self.projects != self.saved {
+            self.tr("Unsaved changes", "Изменения не сохранены")
+        } else if !self.saved.is_empty() {
+            self.tr(
+                "Configured · reload client after edits",
+                "Настроено · после правок нужен перезапуск",
             )
         } else if self.detected[self.client] {
             self.tr("Settings folder found", "Папка настроек найдена")
@@ -327,44 +485,47 @@ impl Home {
                         .into();
                 }
             }
-            13 => self.client = (self.client + if back { 5 } else { 1 }) % 6,
-            14 => {
-                if let Some(path) = choose(h)? {
-                    check_path::Root::resolve(&path, None)?;
-                    self.project = Some(path);
+            13 => self.select_client((self.client + if back { 5 } else { 1 }) % 6),
+            14 => self.folders_menu(h)?,
+            20 => self.choose_folder(h, true)?,
+            15 | 16 | 21 | 22 => {
+                let remove = id == 21;
+                if (id == 16 || remove) && !self.confirm(h, remove)? {
+                    return Ok(());
                 }
-            }
-            15 | 16 => {
-                let project = self.project.as_ref().ok_or("Choose a project")?;
-                let dest = ai::location(self.client);
-                if id == 16 {
-                    let path = dest.as_ref().ok_or("No settings folder")?;
-                    let msg=format!("{}\n\n{}\n{}\n\n{}",self.tr("Allow project checks and add SideLab to this client?","Разрешить проверки проекта и добавить SideLab в клиент?"),project.display(),path.display(),self.tr("Existing settings are backed up beside the file. Reload the client to apply.","Резервная копия будет рядом с исходным файлом. Перезапустите клиент."));
-                    if unsafe {
-                        MessageBoxW(
-                            h,
-                            wide(&msg).as_ptr(),
-                            wide(ai::NAMES[self.client]).as_ptr(),
-                            MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
-                        )
-                    } != IDYES
-                    {
-                        return Ok(());
-                    }
-                }
-                let target = ai::target(&self.file.with_file_name("projects"), project)?;
-                let part = ai::fragment(self.client, &env::current_exe()?, &target)?;
-                if id == 16 {
-                    ai::install(self.client, dest.as_ref().unwrap(), &part)?;
+                let target = if remove {
+                    None
+                } else {
+                    Some(ai::target(
+                        &self.file.with_file_name("projects"),
+                        &self.projects,
+                    )?)
+                };
+                if id == 15 {
+                    copy(
+                        h,
+                        &ai::fragment(self.client, &env::current_exe()?, target.as_ref().unwrap())?,
+                    )?;
+                    self.notice = self.tr("Copied to clipboard", "Скопировано в буфер").into();
+                } else if id == 22 {
+                    ai::probe(target.as_ref().unwrap())?;
+                    self.notice = self
+                        .tr("Local MCP test passed", "Локальный MCP работает")
+                        .into();
+                } else {
+                    ai::install(
+                        self.client,
+                        &ai::location(self.client).ok_or("No client")?,
+                        &self.saved,
+                        target.as_deref(),
+                    )?;
+                    self.select_client(self.client);
                     self.notice = self
                         .tr(
                             "Saved. Reload your client.",
                             "Готово. Перезапустите клиент.",
                         )
                         .into();
-                } else {
-                    copy(h, &part)?;
-                    self.notice = self.tr("Copied to clipboard", "Скопировано в буфер").into();
                 }
             }
             17 => {
@@ -419,7 +580,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     (if pressed { 0x9da6ef } else { ACCENT }, 0x151729)
                 } else if pressed {
                     (0x36394a, WHITE)
-                } else if id >= 17 {
+                } else if (17..=19).contains(&id) {
                     (BG, MUTED)
                 } else {
                     (0x23252c, WHITE)
@@ -433,7 +594,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     12,
                     height / 2,
                     width - 10,
-                    if id >= 17 { 15 } else { 16 },
+                    if id >= 15 { 15 } else { 16 },
                     fg,
                     if primary { Title } else { Body },
                     &text,
@@ -449,7 +610,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     DestroyWindow(h);
                     return 0;
                 }
-                if !(10..=19).contains(&id) {
+                if !(10..=22).contains(&id) {
                     return 0;
                 }
                 SetWindowLongPtrW(h, GWLP_USERDATA, 0);
@@ -487,9 +648,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     if choice <= 0 {
                         Ok(())
                     } else if id == 13 {
-                        home.client = choice as usize - 1;
-                        home.detected = std::array::from_fn(ai::detected);
-                        home.notice.clear();
+                        home.select_client(choice as usize - 1);
                         Ok(())
                     } else {
                         let mode = choice as usize - 1;
@@ -586,7 +745,10 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             .position(|m| cfg["mode"] == *m)
             .unwrap_or(0),
         client: detected.iter().position(|x| *x).unwrap_or(0),
-        project: None,
+        projects: vec![],
+        saved: vec![],
+        index: 0,
+        custom: false,
         ru: fs::read(file.with_file_name("welcome-language")).is_ok_and(|v| v == b"ru"),
         notice: String::new(),
         file,
@@ -595,10 +757,13 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         update: None,
         open_release: false,
     });
+    if !test {
+        home.select_client(home.client);
+    }
     unsafe {
         use windows::Win32::System::Com::*;
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-        let class = wide("SideLab.Home.5");
+        let class = tray::class_name("Home")?;
         if !test {
             let prev = FindWindowW(class.as_ptr(), null());
             if !prev.is_null() {
@@ -654,9 +819,12 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             (11, 232, 165, 175, 44),
             (12, 417, 165, 175, 44),
             (13, 32, 318, 202, 44),
-            (14, 32, 372, 560, 42),
-            (15, 32, 424, 270, 42),
-            (16, 312, 424, 280, 42),
+            (14, 32, 372, 418, 42),
+            (20, 460, 372, 132, 42),
+            (15, 32, 424, 188, 42),
+            (22, 228, 424, 108, 42),
+            (21, 344, 424, 117, 42),
+            (16, 469, 424, 123, 42),
             (17, 314, 497, 114, 36),
             (18, 430, 497, 162, 36),
             (19, 494, 21, 98, 38),
@@ -681,15 +849,23 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         }
         home.refresh(h);
         if test {
-            for id in 10..=19 {
+            for id in 10..=22 {
                 assert!(!GetDlgItem(h, id).is_null());
             }
             assert!(!home.enabled(16));
+            // Exercise client switching without reading personal settings.
+            home.client = 4;
             let original = home.client;
             SendMessageW(h, WM_COMMAND, 13, 0);
             assert_ne!(original, home.client);
             SendMessageW(h, WM_COMMAND, 13 + 65536, 0);
             assert_eq!(original, home.client);
+            let tmp = tempfile::tempdir()?;
+            let dirs = [tmp.path().join("first"), tmp.path().join("second")];
+            for dir in &dirs {
+                fs::create_dir(dir)?;
+            }
+            ai::probe(&ai::target(&tmp.path().join("projects"), &dirs)?)?;
             DestroyWindow(h);
         } else {
             ShowWindow(h, SW_SHOW);

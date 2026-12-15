@@ -4,7 +4,7 @@
 
 ## [Download SideLab for Windows x64](https://github.com/HITeNzOFF/SideLab/releases/latest/download/SideLab-Setup.exe)
 
-[Portable ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v0.5.0/SideLab-0.5.0-windows-x64.zip) · [Release notes and checksums](https://github.com/HITeNzOFF/SideLab/releases/latest) · [CLI reference](RUST.md) · [MCP guide](bridge/README.md)
+[Portable ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v0.5.1/SideLab-0.5.1-windows-x64.zip) · [Release notes and checksums](https://github.com/HITeNzOFF/SideLab/releases/latest) · [CLI reference](RUST.md) · [MCP guide](bridge/README.md)
 
 ### Try it in three steps
 
@@ -20,7 +20,9 @@
 
 ## Connect an assistant (optional)
 
-Select a client and choose one project folder. **Connect** shows the folder and the exact client settings file before writing. After saving, reload the client and ask it to **“Use SideLab to check the project alias and summarize any failures.”**
+1. Select a client and choose a project folder. Use **+ Add folder** to share up to 16 folders.
+2. Select **Test MCP** to check the local server and the project list. This works before connecting.
+3. Select **Connect** and review the folders and settings file. Reload the client, then ask it to **“Use SideLab to check `project` and summarize any failures.”** This last step confirms the client can reach SideLab.
 
 ![SideLab start screen with display options, demo and optional assistant setup](assets/welcome.png)
 
@@ -31,7 +33,9 @@ Select a client and choose one project folder. **Connect** shows the folder and 
 | Claude Code | Copy the registration command, review it and run it in PowerShell |
 | Other MCP clients with stdio | Copy the server configuration and adapt it to the client |
 
-Open your client once to create its settings folder. If **Connect** stays disabled, use **Copy config**. Finding a folder does not confirm that the client has loaded the server. SideLab backs up an existing file beside it before saving. Existing SideLab entries are kept. For custom paths, comments in JSON, logs and window permissions, see the [MCP guide](bridge/README.md).
+Open your client once to create its settings folder. If **Connect** stays disabled, use **Copy config**. Finding a folder does not confirm that the client has loaded the server. SideLab backs up existing settings in the same folder. It leaves custom entries and connections from other copies alone.
+
+Use the folder menu to replace or remove a folder, then select **Save folders**. Aliases follow the list order (`project`, `project2`, …), so review them after removing a folder. **Disconnect** removes the entire managed connection. Reload your client after changes. For custom paths, comments in JSON, logs and window permissions, see the [MCP guide](bridge/README.md).
 
 ## What can I do next?
 
@@ -45,9 +49,9 @@ Open your client once to create its settings folder. If **Connect** stays disabl
 
 **Do I need an AI account?** No. The monitor, demo and command-line tools work independently. An assistant may send tool results to its model provider.
 
-**Where are my settings?** The installer uses `%LOCALAPPDATA%\Programs\SideLab`. Settings, history and project definitions live in the adjacent `work` folder. Portable installations use their own folder. Close other copies before switching installations.
+**Where are my settings?** The installer uses `%LOCALAPPDATA%\Programs\SideLab`. Settings, history and project definitions live in the adjacent `work` folder. Portable installations use their own folder. Each copy has its own monitor. If the Start menu name is taken, look for **SideLab (installed)**.
 
-**How do I update or remove SideLab?** Select **Check updates** to contact GitHub. Close the home window, viewer, tray and active SideLab MCP sessions before running the new installer or uninstalling from Windows Settings → Apps. Uninstall keeps `work`, client entries and backups. Remove the `sidelab` entry in your client to disconnect. Protect backups like the original settings.
+**How do I update or remove SideLab?** Select **Check updates** to contact GitHub. Close the home window, viewer, tray and active SideLab MCP sessions before running the new installer or uninstalling from Windows Settings → Apps. Uninstall keeps `work`, client entries and backups. To disconnect, use **Disconnect** before uninstalling or remove the `sidelab` entry in your client. Protect backups like the original settings.
 
 ## Command-line guide
 

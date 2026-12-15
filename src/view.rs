@@ -243,6 +243,27 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
     if cfg["mode"] == "Headless" && !test {
         return Ok(());
     }
+    let class = tray::class_name(&format!("Monitor.{}", args.join(".")))?;
+    if !test {
+        unsafe {
+            let prev = FindWindowW(class.as_ptr(), null());
+            if !prev.is_null() {
+                if IsIconic(prev) != 0 {
+                    ShowWindowAsync(prev, SW_SHOWNOACTIVATE);
+                }
+                SetWindowPos(
+                    prev,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS,
+                );
+                return Ok(());
+            }
+        }
+    }
     let delay = cfg["frameSeconds"].as_u64().unwrap();
 
     let dashboard = args == ["dashboard"] || args == ["dashboard-guest"];
@@ -280,10 +301,7 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
         tray::FILE.set(file).unwrap();
         unsafe {
             SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-            let class = tray::wide(&format!("SideLab.NativeView.{}", args.join(".")));
-            if !test && !FindWindowW(class.as_ptr(), null()).is_null() {
-                return Ok(());
-            }
+
             let inst = GetModuleHandleW(null());
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(proc),

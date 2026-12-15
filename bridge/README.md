@@ -1,6 +1,6 @@
 # MCP over stdio
 
-For a single folder, open SideLab, select a client and choose a project. The project is registered as `project` with automatic file detection. Check summaries are enabled. Details, logs, screenshots and control of windows are disabled by default.
+Open SideLab, select a client and choose up to 16 project folders. SideLab assigns `project`, `project2` and subsequent aliases in list order with automatic file detection. Check summaries are enabled. Details, logs, screenshots and control of windows are disabled by default.
 
 | Client | Settings used by Connect |
 | --- | --- |
@@ -9,9 +9,13 @@ For a single folder, open SideLab, select a client and choose a project. The pro
 | Cursor | `%USERPROFILE%\.cursor\mcp.json` |
 | VS Code | `%APPDATA%\Code\User\mcp.json` for the default profile |
 
-Connect asks for confirmation, saves a local `sidelab-*.bak` when a settings file exists, then adds a new server. It refuses to overwrite an existing SideLab entry. JSON files must use standard JSON and will be reformatted. Close other settings editors first. For Claude Code, use Copy command and review it in PowerShell. Use Copy config for other profiles or manual setup.
+**Test MCP** starts a temporary local server, initializes it and checks `list_targets` against your selection. To verify the client connection, reload the client and ask it to list SideLab targets.
 
-Reload the client, approve the local server if prompted and ask for `list_targets`. The response should include `project`. To disconnect, remove the SideLab server from the client and reload it. Avoid restoring an entire backup over subsequent edits.
+**Connect**, **Save folders** and **Disconnect** ask for confirmation. Each change to an existing file creates a local `sidelab-*.bak` beside it. SideLab manages only standard entries for this executable with an unchanged generated project definition. For custom entries, edit the client settings yourself. Removing a folder renumbers subsequent aliases. Reload your client after each change. Disconnect leaves project definitions and backups on disk.
+
+JSON files must use standard JSON and will be reformatted. Close other settings editors first. For Claude Code, use Copy command and review it in PowerShell. Use Copy config for other profiles or manual setup.
+
+For a manual connection, remove the SideLab server from the client and reload it to disconnect. Avoid restoring an entire backup over subsequent edits.
 
 ## Manual setup
 

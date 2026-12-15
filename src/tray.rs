@@ -13,6 +13,12 @@ pub const MODES: [&str; 5] = ["Auto", "Second", "Window", "Compact", "Headless"]
 
 pub const MODE_LABELS: [&str; 5] = ["Auto", "Second display", "Window", "Compact", "Headless"];
 pub static FILE: OnceLock<PathBuf> = OnceLock::new();
+pub fn class_name(role: &str) -> Result<Vec<u16>> {
+    use sha2::{Digest, Sha256};
+    let path = std::env::current_exe()?.canonicalize()?;
+    let key = Sha256::digest(path.as_os_str().as_encoded_bytes());
+    Ok(wide(&format!("SideLab.{role}.{key:x}")))
+}
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
@@ -133,7 +139,7 @@ pub fn run(file: PathBuf) -> Result<()> {
     settings(&file)?;
     FILE.set(file).map_err(|_| "Already running")?;
     unsafe {
-        let class = wide("SideLab.Rust.Tray.v1");
+        let class = class_name("Tray")?;
         if !FindWindowW(class.as_ptr(), null()).is_null() {
             return Ok(());
         }
