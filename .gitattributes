@@ -1,2 +1,3 @@
 outputs/desktop/* text eol=lf
 assets/phosphor/*.a8 binary
+LICENSE text eol=lf

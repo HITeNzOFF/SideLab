@@ -6,7 +6,7 @@ SideLab lets you follow builds, check project files and share **one application 
 
 **[Download for Windows x64](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SideLab-Setup.exe)** · [Portable ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SideLab-0.9.1-windows-x64.zip) · [Watch the demo (MP4, 32 s)](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SideLab-Studio.mp4) · [Release notes and checksums](https://github.com/HITeNzOFF/SideLab/releases/tag/v0.9.1)
 
-[Quick start](#quick-start) · [Share a window](#share-a-window) · [Studio](#studio-in-091) · [Assistant setup](#connect-an-assistant-optional) · [CLI reference](RUST.md) · [MCP guide](bridge/README.md) · [Troubleshooting](#privacy-and-troubleshooting)
+[Quick start](#quick-start) · [Share a window](#share-a-window) · [Studio](#studio-in-091) · [Assistant setup](#connect-an-assistant-optional) · [CLI reference](RUST.md) · [MCP guide](bridge/README.md) · [Troubleshooting](#privacy-and-troubleshooting) · [Apache 2.0](#license)
 
 ## Quick start
 
@@ -264,3 +264,9 @@ cargo build --release --locked
 The Windows integration suite starts its GUI fixture on a private desktop. The fixture is marked ignored for direct runs because the isolation test launches it separately.
 
 Build the guest from the same checkout on Linux x64 with `cargo build --release --locked --manifest-path guest/Cargo.toml`. For cross-compilation from Windows, install the `x86_64-unknown-linux-musl` Rust target, set `CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER` to `rust-lld` and add `--target x86_64-unknown-linux-musl`. Run `sidelab-guest selftest` and `sidelab-guest desktop-check` in the guest.
+
+## License
+
+Copyright 2026 HITeNzOFF. SideLab is licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution and [third-party notices](THIRD-PARTY-NOTICES.txt) for dependency licenses.
+
+Phosphor icons use the [MIT license](assets/Phosphor-MIT.txt). Onest and JetBrains Mono use the SIL Open Font License 1.1. Their license files ship with the Windows application.

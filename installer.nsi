@@ -15,7 +15,7 @@ VIProductVersion "0.9.1.0"
 VIAddVersionKey "ProductName" "SideLab"
 VIAddVersionKey "FileDescription" "SideLab for Windows"
 VIAddVersionKey "FileVersion" "0.9.1"
-VIAddVersionKey "LegalCopyright" "SideLab contributors"
+VIAddVersionKey "LegalCopyright" "Copyright 2026 HITeNzOFF"
 !define MUI_ICON "assets\sidelab.ico"
 !define MUI_UNICON "assets\sidelab.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\SideLabUI.exe"
@@ -121,6 +121,9 @@ Section "SideLab 0.9.1" core
   File "target\release\SideLabUI.exe"
   File README.md
   File RUST.md
+  File LICENSE
+  File NOTICE
+  File THIRD-PARTY-NOTICES.txt
   SetOutPath "$INSTDIR\assets"
   File "assets\sidelab.svg"
   File "assets\Phosphor-MIT.txt"
@@ -189,6 +192,9 @@ Section "Uninstall"
   Delete "$INSTDIR\SideLabUI.exe"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\RUST.md"
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\NOTICE"
+  Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\assets\sidelab.svg"
   Delete "$INSTDIR\assets\Phosphor-MIT.txt"
   Delete "$INSTDIR\assets\Onest-OFL.txt"

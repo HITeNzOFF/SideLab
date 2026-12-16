@@ -2,6 +2,7 @@
 name = "sidelab-guest"
 edition = "2024"
 version = "0.9.1"
+license = "Apache-2.0"
 [dependencies]
 x11rb = "0.13"
 fontdue = "0.9"
