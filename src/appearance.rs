@@ -13,7 +13,7 @@ pub const THEMES: [&str; 6] = ["Studio", "Signal", "Orbit", "Folio", "Trace", "Q
 pub const LOGOS: [&str; 8] = [
     "Titanium", "Glacier", "Jade", "Volt", "Ember", "Copper", "Iris", "Signal",
 ];
-const ACCENTS: [u32; 8] = [
+pub const ACCENTS: [u32; 8] = [
     0xd7dfea, 0x80b5ff, 0x6dddba, 0xcbf468, 0xff9663, 0xe4b390, 0xeea2d8, 0xff8967,
 ];
 thread_local! {

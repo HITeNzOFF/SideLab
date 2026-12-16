@@ -10,6 +10,156 @@ use windows_sys::Win32::{
     UI::{Controls::*, WindowsAndMessaging::*},
 };
 
+thread_local! {static TAB:std::cell::Cell<i32>=const{std::cell::Cell::new(30)};}
+fn visible(id: i32) -> bool {
+    match id {
+        10..=12 | 15 => TAB.get() == 31,
+        13 | 14 => TAB.get() == 32,
+        40..=45 | 50..=57 => TAB.get() == 30,
+        _ => true,
+    }
+}
+fn refresh(h: HWND) {
+    unsafe {
+        for id in (10..=15).chain(40..=45).chain(50..=57) {
+            ShowWindow(
+                GetDlgItem(h, id),
+                if visible(id) { SW_SHOWNA } else { SW_HIDE },
+            );
+        }
+        RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+    }
+}
+fn paint(c: &mut view::Canvas) {
+    use dashboard::{Style::*, Surface};
+    use studio::*;
+    c.rect(0, 0, 576, 530, PANEL);
+    glyph(c, 17, 26, 22, INK);
+    c.text(60, 33, 480, 22, INK, Title, "Settings");
+    c.rect(0, 118, 576, 1, LINE);
+    c.rect(
+        marker(35 + 170 * (TAB.get() - 30)),
+        118,
+        127,
+        3,
+        appearance::accent(),
+    );
+    c.rect(0, 456, 576, 1, LINE);
+    match TAB.get() {
+        30 => {
+            c.text(26, 146, 290, 16, INK, Title, "Theme");
+            c.text(310, 146, 549, 15, DIM, Right, appearance::theme());
+            c.text(26, 358, 270, 16, INK, Title, "Logo color");
+            let index = appearance::ACCENTS
+                .iter()
+                .position(|&a| a == appearance::accent())
+                .unwrap_or_default();
+            c.logo(437, 343, 28);
+            c.text(468, 358, 550, 16, INK, Right, appearance::LOGOS[index]);
+        }
+        31 => c.text(
+            26,
+            152,
+            550,
+            16,
+            DIM,
+            Body,
+            "Choose a setting or use the left and right arrow keys.",
+        ),
+        _ => {
+            c.text(
+                26,
+                152,
+                550,
+                18,
+                INK,
+                Title,
+                "Limits for new Windows commands",
+            );
+            c.text(
+                26,
+                335,
+                550,
+                16,
+                DIM,
+                Body,
+                "Limits apply to new commands and their child processes.",
+            );
+            c.text(
+                26,
+                363,
+                550,
+                16,
+                DIM,
+                Body,
+                "Running tasks keep their current limits.",
+            );
+        }
+    }
+}
+fn tile(c: &mut view::Canvas, id: i32, w: i32, h: i32, tint: u32, pressed: bool) {
+    use dashboard::{Style::*, Surface};
+    use studio::*;
+    let a = appearance::accent();
+    c.rect(0, 0, w, h, PANEL);
+    let i = (id % 10) as usize;
+    if id >= 50 {
+        let color = appearance::ACCENTS[i];
+        c.rounded(0, 0, w, h, 7, if a == color { a } else { tint });
+        c.rounded(2, 2, w - 4, h - 4, 6, PANEL);
+        c.rounded(6, 6, w - 12, h - 12, 4, color);
+        if pressed {
+            glyph(c, 7, 11, 11, PANEL);
+        }
+        return;
+    }
+    let title = appearance::THEMES[i];
+    let selected = appearance::theme() == title;
+    c.rounded(0, 0, w, h, 7, if selected { a } else { LINE });
+    c.rounded(1, 1, w - 2, h - 2, 6, if pressed { LINE } else { tint });
+    let ink = if selected { a } else { DIM };
+    let x = w / 2 - 48;
+    c.rect(x, 9, 96, 39, 0x101215);
+    match i {
+        0 => {
+            c.rect(x + 5, 14, 24, 29, LINE);
+            for j in 0..3 {
+                c.rect(x + 34, 16 + j * 10, 55 - j * 7, 3, ink);
+            }
+        }
+        1 => {
+            c.rect(x + 6, 15, 84, 3, ink);
+            for j in 0..2 {
+                c.rect(x + 6, 25 + j * 9, 45, 3, DIM);
+                c.rect(x + 60, 25 + j * 9, 30, 3, DIM);
+            }
+        }
+        2 => {
+            c.rounded(x + 10, 15, 27, 27, 14, ink);
+            c.rounded(x + 13, 18, 21, 21, 11, 0x101215);
+            c.rect(x + 46, 22, 42, 3, ink);
+            c.rect(x + 46, 31, 34, 3, DIM);
+        }
+        3 => {
+            c.text(x + 7, 27, x + 56, 19, ink, Editorial, "Aa");
+            c.rect(x + 44, 17, 1, 24, DIM);
+            c.rect(x + 53, 21, 35, 3, ink);
+            c.rect(x + 53, 30, 25, 3, DIM);
+        }
+        4 => {
+            c.rect(x + 13, 17, 1, 24, ink);
+            for j in 0..3 {
+                c.rect(x + 11, 16 + j * 10, 5, 5, ink);
+                c.rect(x + 25, 17 + j * 10, 55 - j * 5, 3, DIM);
+            }
+        }
+        _ => {
+            c.rect(x + 32, 21, 32, 4, ink);
+            c.rect(x + 16, 31, 64, 2, DIM);
+        }
+    }
+    c.text(0, 62, w, 15, INK, Center, title);
+}
 fn label(v: &Value, id: i32) -> String {
     match id {
         10 => format!(
@@ -41,19 +191,14 @@ fn label(v: &Value, id: i32) -> String {
                 format!("Close task monitor after {} min idle", v["closeMinutes"])
             }
         }
-        16 => format!("Theme     ·     {}    ▾", v["theme"].as_str().unwrap()),
-        17 => format!("Logo color     ·     {}    ▾", v["logo"].as_str().unwrap()),
         1 => "Save".into(),
         _ => "Cancel".into(),
     }
 }
 fn change(v: &mut Value, id: i32, delta: i64) {
-    if matches!(id, 10 | 16 | 17) {
-        let (key, list): (&str, &[&str]) = match id {
-            16 => ("theme", &appearance::THEMES),
-            17 => ("logo", &appearance::LOGOS),
-            _ => ("mode", &MODES),
-        };
+    if id == 10 {
+        let key = "mode";
+        let list = &MODES;
         let i = list.iter().position(|&s| v[key] == s).unwrap();
         v[key] = json!(list[(i as i64 + delta).rem_euclid(list.len() as i64) as usize]);
     } else if id >= 13 {
@@ -87,53 +232,44 @@ unsafe extern "system" fn callback(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
         match msg {
             WM_DRAWITEM => {
                 let item = &*(l as *const DRAWITEMSTRUCT);
-                let dc = item.hDC;
-                let focus = item.itemState & ODS_FOCUS != 0;
-                let brush = CreateSolidBrush(if item.itemState & ODS_SELECTED != 0 {
-                    0x55403a
-                } else if item.CtlID == 1 {
-                    0x494138
-                } else {
-                    0x272421
-                });
-                FillRect(dc, &item.rcItem, brush);
-                DeleteObject(brush);
-                if item.CtlID == 17 {
-                    DrawIconEx(
-                        dc,
-                        14,
-                        9,
-                        appearance::icon(28),
-                        28,
-                        28,
-                        0,
-                        null_mut(),
-                        DI_NORMAL,
+                let id = item.CtlID as i32;
+                if matches!(id,40..=45|50..=57) {
+                    let mut c = view::Canvas(item.hDC);
+                    SetBkMode(c.0, TRANSPARENT as _);
+                    tile(
+                        &mut c,
+                        id,
+                        item.rcItem.right,
+                        item.rcItem.bottom,
+                        studio::hot(
+                            item.hwndItem,
+                            if id >= 50 { studio::PANEL } else { 0x1d2026 },
+                        ),
+                        item.itemState & ODS_SELECTED != 0,
                     );
-                }
-                let mut text = [0u16; 160];
-                let n = GetWindowTextW(item.hwndItem, text.as_mut_ptr(), 160);
-                let old = SelectObject(dc, SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as _);
-                SetBkMode(dc, TRANSPARENT as _);
-                SetTextColor(dc, 0xf3eeeb);
-                let mut r = item.rcItem;
-                DrawTextW(
-                    dc,
-                    text.as_ptr(),
-                    n,
-                    &mut r,
-                    DT_CENTER | DT_SINGLELINE | DT_VCENTER,
-                );
-                SelectObject(dc, old);
-                if focus {
-                    DrawFocusRect(dc, &r);
+                    if item.itemState & ODS_FOCUS != 0 {
+                        DrawFocusRect(c.0, &item.rcItem);
+                    }
+                } else {
+                    studio::button(item, id == 1, id >= 30, TAB.get() == id, None);
                 }
                 1
             }
-            WM_CTLCOLORSTATIC => {
-                SetTextColor(w as _, 0xc7bcb8);
-                SetBkMode(w as _, TRANSPARENT as _);
-                GetClassLongPtrW(h, GCLP_HBRBACKGROUND) as _
+            WM_TIMER if studio::tick(h, w, None) => 0,
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let dc = BeginPaint(h, &mut ps);
+                view::buffered(
+                    dc,
+                    RECT {
+                        right: 576,
+                        bottom: 530,
+                        ..Default::default()
+                    },
+                    paint,
+                );
+                EndPaint(h, &ps);
+                0
             }
             WM_COMMAND => {
                 let id = (w & 65535) as i32;
@@ -158,53 +294,22 @@ unsafe extern "system" fn callback(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> L
                     2 => {
                         DestroyWindow(h);
                     }
-                    10..=17 => {
-                        if matches!(id, 16 | 17) && l != 0 && w >> 16 == 0 {
-                            let (key, list): (&str, &[&str]) = if id == 16 {
-                                ("theme", &appearance::THEMES)
-                            } else {
-                                ("logo", &appearance::LOGOS)
-                            };
-                            let menu = CreatePopupMenu();
-                            if menu.is_null() {
-                                return 0;
-                            }
-                            for (i, name) in list.iter().enumerate() {
-                                AppendMenuW(
-                                    menu,
-                                    if v[key] == *name {
-                                        MF_CHECKED
-                                    } else {
-                                        MF_STRING
-                                    },
-                                    i + 1,
-                                    wide(name).as_ptr(),
-                                );
-                            }
-                            let mut rect = RECT::default();
-                            GetWindowRect(GetDlgItem(h, id), &mut rect);
-                            SetWindowLongPtrW(h, GWLP_USERDATA, 0);
-                            let choice = TrackPopupMenu(
-                                menu,
-                                TPM_RETURNCMD | TPM_NONOTIFY,
-                                rect.left,
-                                rect.bottom,
-                                0,
-                                h,
-                                null(),
-                            );
-                            DestroyMenu(menu);
-                            SetWindowLongPtrW(h, GWLP_USERDATA, v as *mut Value as _);
-                            if choice <= 0 {
-                                return 0;
-                            }
-                            v[key] = json!(list[choice as usize - 1]);
+                    30..=32 => {
+                        studio::slide(h, 35 + 170 * (TAB.get() - 30), 35 + 170 * (id - 30));
+                        TAB.set(id);
+                        refresh(h);
+                    }
+                    40..=45 | 50..=57 => {
+                        if id < 50 {
+                            v["theme"] = json!(appearance::THEMES[(id - 40) as usize]);
                         } else {
-                            change(v, id, if w >> 16 == 1 { -1 } else { 1 });
+                            v["logo"] = json!(appearance::LOGOS[(id - 50) as usize]);
                         }
-                        if id == 17 {
-                            appearance::refresh(h, v);
-                        }
+                        appearance::refresh(h, v);
+                        refresh(h);
+                    }
+                    10..=15 => {
+                        change(v, id, if w >> 16 == 1 { -1 } else { 1 });
                         let b = GetDlgItem(h, id);
                         SetWindowTextW(b, wide(&label(v, id)).as_ptr());
                         InvalidateRect(b, null(), 1);
@@ -249,15 +354,22 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         if RegisterClassW(&wc) == 0 {
             return Err(std::io::Error::last_os_error().into());
         }
+        let style = WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
+        let mut r = RECT {
+            right: 576,
+            bottom: 530,
+            ..Default::default()
+        };
+        AdjustWindowRect(&mut r, style, 0);
         let h = CreateWindowExW(
             0,
             class.as_ptr(),
             wide("SideLab   /   Settings").as_ptr(),
-            WS_CAPTION | WS_SYSMENU,
+            style,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            444,
-            658,
+            r.right - r.left,
+            r.bottom - r.top,
             null_mut(),
             null_mut(),
             instance,
@@ -268,80 +380,73 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         }
         SetWindowLongPtrW(h, GWLP_USERDATA, (&mut v as *mut Value) as _);
         DwmSetWindowAttribute(h, 20, (&1i32 as *const i32).cast(), 4);
-        let font = CreateFontW(
-            -17,
-            0,
-            0,
-            0,
-            400,
-            0,
-            0,
-            0,
-            1,
-            0,
-            0,
-            5,
-            0,
-            wide(if appearance::fonts() {
-                "Onest"
-            } else {
-                "Segoe UI"
-            })
-            .as_ptr(),
-        );
-        for (id, x, y, width) in [
-            (0, 18, 18, 392),
-            (16, 18, 56, 392),
-            (17, 18, 112, 392),
-            (10, 18, 168, 392),
-            (11, 18, 224, 392),
-            (12, 18, 280, 392),
-            (15, 18, 336, 392),
-            (3, 18, 398, 392),
-            (13, 18, 430, 392),
-            (14, 18, 486, 392),
-            (2, 18, 556, 184),
-            (1, 214, 556, 196),
-        ] {
-            let (class, title, style) = if matches!(id, 0 | 3) {
-                (
-                    "STATIC",
-                    if id == 0 {
-                        "Choose a setting or use ← and →"
-                    } else {
-                        "Limits for new Windows commands"
-                    }
-                    .into(),
-                    0,
-                )
-            } else {
-                ("BUTTON", label(&v, id), WS_TABSTOP | BS_OWNERDRAW as u32)
+        let mut controls = vec![
+            (30, 18, 68, 158, 50),
+            (31, 187, 68, 157, 50),
+            (32, 358, 68, 180, 50),
+        ];
+        for i in 0..6 {
+            controls.push((40 + i, 26 + (i % 3) * 178, 170 + (i / 3) * 83, 167, 76));
+        }
+        for i in 0..8 {
+            controls.push((50 + i, 22 + i * 68, 384, 44, 44));
+        }
+        for (i, id) in [10, 11, 15, 12, 13, 14].into_iter().enumerate() {
+            controls.push((id, 26, 186 + (i as i32 % 4) * 63, 524, 49));
+        }
+        controls.extend([(2, 318, 471, 107, 43), (1, 437, 471, 113, 43)]);
+        for (id, x, y, width, height) in controls {
+            let title = match id {
+                30 => "Appearance".into(),
+                31 => "Display & idle".into(),
+                32 => "Performance".into(),
+                40..=45 => appearance::THEMES[(id - 40) as usize].to_owned(),
+                50..=57 => appearance::LOGOS[(id - 50) as usize].to_owned(),
+                _ => label(&v, id),
             };
             let b = CreateWindowExW(
                 0,
-                wide(class).as_ptr(),
+                wide("BUTTON").as_ptr(),
                 wide(&title).as_ptr(),
-                WS_CHILD | WS_VISIBLE | style,
+                WS_CHILD
+                    | WS_TABSTOP
+                    | BS_OWNERDRAW as u32
+                    | if visible(id) { WS_VISIBLE } else { 0 },
                 x,
                 y,
                 width,
-                if class == "STATIC" { 26 } else { 46 },
+                height,
                 h,
                 id as _,
                 instance,
                 null(),
             );
             if b.is_null() {
-                return Err(std::io::Error::last_os_error().into());
+                return Err("Failed to create control".into());
             }
-            SendMessageW(b, WM_SETFONT, font as _, 1);
         }
         if test {
             v["cpuPercent"] = json!(0);
             v["memoryMiB"] = json!(0);
             v["closeMinutes"] = json!(5);
+            let initial = v.clone();
+            for id in 40..46 {
+                SendMessageW(h, WM_COMMAND, id, 0);
+                assert_eq!(v["theme"], appearance::THEMES[id - 40]);
+            }
+            for id in 50..58 {
+                SendMessageW(h, WM_COMMAND, id, 0);
+                assert_eq!(v["logo"], appearance::LOGOS[id - 50]);
+            }
+            for id in [31, 32, 30] {
+                SendMessageW(h, WM_COMMAND, id, 0);
+                assert_eq!(visible(50), id == 30);
+                assert_eq!(visible(14), id == 32);
+            }
+            v = initial;
+            appearance::apply(&v);
             let before = v.clone();
-            for id in 10..=17 {
+            for id in 10..=15 {
                 SendMessageW(h, WM_COMMAND, id, 0);
                 assert_ne!(before, v);
                 SendMessageW(h, WM_COMMAND, id + 65536, 0);
@@ -352,8 +457,20 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             ShowWindow(h, SW_SHOW);
             let mut m = MSG::default();
             while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+                studio::hover(h, &m);
                 let id = GetDlgCtrlID(m.hwnd);
-                if m.message == WM_KEYDOWN && (10..=17).contains(&id) && matches!(m.wParam, 37 | 39)
+                if m.message == WM_KEYDOWN
+                    && matches!(id,40..=45|50..=57)
+                    && matches!(m.wParam, 37 | 39)
+                {
+                    let (base, len) = if id < 50 { (40, 6) } else { (50, 8) };
+                    let next =
+                        base + (id - base + if m.wParam == 37 { -1 } else { 1 }).rem_euclid(len);
+                    windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(GetDlgItem(h, next));
+                    SendMessageW(h, WM_COMMAND, next as usize, 0);
+                    continue;
+                }
+                if m.message == WM_KEYDOWN && (10..=15).contains(&id) && matches!(m.wParam, 37 | 39)
                 {
                     SendMessageW(
                         h,
@@ -369,7 +486,6 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
                 }
             }
         }
-        DeleteObject(font);
     }
     Ok(())
 }

@@ -275,6 +275,15 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 }
                 0
             }
+            WM_TIMER if w == crate::studio::FX => {
+                let mut r = RECT::default();
+                GetClientRect(h, &mut r);
+                let u = dashboard::unit(r.right, r.bottom);
+                r.top = 12 * u + u / 2;
+                r.bottom = r.top + u;
+                crate::studio::tick(h, w, Some(r));
+                0
+            }
             WM_TIMER | WM_DISPLAYCHANGE => {
                 let _ = layout(h, msg == WM_DISPLAYCHANGE);
                 0
@@ -313,6 +322,16 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             }
             WM_ERASEBKGND => 1,
             WM_APP => {
+                if crate::appearance::theme() == "Studio" && HISTORY.lock().unwrap().is_none() {
+                    if let Some(report) = IMAGE
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .and_then(|f| f.report.as_ref())
+                    {
+                        crate::studio::progress(h, report);
+                    }
+                }
                 InvalidateRect(h, null(), 0);
                 0
             }
@@ -737,6 +756,9 @@ impl Surface for Canvas {
     }
 }
 fn draw(dc: HDC, r: RECT, s: &serde_json::Value) {
+    buffered(dc, r, |c| dashboard::draw(c, r.right, r.bottom, s))
+}
+pub(crate) fn buffered(dc: HDC, r: RECT, paint: impl FnOnce(&mut Canvas)) {
     let (w, h) = (r.right, r.bottom);
     if w <= 0 || h <= 0 {
         return;
@@ -746,12 +768,21 @@ fn draw(dc: HDC, r: RECT, s: &serde_json::Value) {
         if buf.is_null() {
             return;
         }
+        let mut clip = RECT::default();
+        if GetClipBox(dc, &mut clip) <= 1 {
+            DeleteDC(buf);
+            return;
+        }
+        let (w, h) = (clip.right - clip.left, clip.bottom - clip.top);
         let bitmap = CreateCompatibleBitmap(dc, w, h);
         if !bitmap.is_null() {
             let old = SelectObject(buf, bitmap);
             SetBkMode(buf, TRANSPARENT as i32);
-            dashboard::draw(&mut Canvas(buf), w, h, s);
-            BitBlt(dc, 0, 0, w, h, buf, 0, 0, SRCCOPY);
+            SetViewportOrgEx(buf, -clip.left, -clip.top, null_mut());
+            paint(&mut Canvas(buf));
+            BitBlt(
+                dc, clip.left, clip.top, w, h, buf, clip.left, clip.top, SRCCOPY,
+            );
             SelectObject(buf, old);
             DeleteObject(bitmap);
         }

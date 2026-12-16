@@ -123,6 +123,9 @@ fn launch(args: &[&str]) -> Result<Child> {
         .spawn()?)
 }
 struct Home {
+    page: i32,
+    report: Value,
+    history: Vec<Value>,
     file: PathBuf,
     mode: usize,
     client: usize,
@@ -145,7 +148,7 @@ struct Home {
     detected: [bool; ai::NAMES.len()],
 }
 const MODES_RU: [&str; 5] = ["Авто", "Второй экран", "Окно", "Мини-окно", "Без окна"];
-const BG: u32 = 0x101114;
+
 const WHITE: u32 = 0xe9ebf1;
 const MUTED: u32 = 0xa7adbb;
 
@@ -285,10 +288,14 @@ impl Home {
                     tray::MODE_LABELS[self.mode]
                 }
             ),
-            11 => self.tr("Open monitor", "Монитор").into(),
+            11 => self.tr("Monitor", "Монитор").into(),
+            25 => self.tr("Home", "Главная").into(),
+            26 => self.tr("History", "История").into(),
+            27 => self.tr("Folders", "Папки").into(),
+            28 => self.tr("Connect", "Подключение").into(),
             12 if self.queue.is_some() => self.tr("Cancel", "Отмена").into(),
-            12 => if self.demo.is_some() {
-                self.tr("Running…", "Идёт демо")
+            12 => if self.demo.is_some() || self.active() {
+                self.tr("Running…", "В работе…")
             } else {
                 self.tr("Run demo", "Демо")
             }
@@ -346,15 +353,21 @@ impl Home {
             _ => String::new(),
         }
     }
+    fn active(&self) -> bool {
+        matches!(self.report["status"].as_str(), Some("running" | "paused"))
+    }
     fn enabled(&self, id: i32) -> bool {
         match id {
             11 => self.mode != 4,
-            12 => self.queue.is_some() || (self.mode != 4 && self.demo.is_none()),
+            12 => self.queue.is_some() || (self.mode != 4 && self.demo.is_none() && !self.active()),
             13 | 14 | 20 if self.queue.is_some() => false,
             18 => self.update.is_none(),
             15 | 22 => !self.projects.is_empty(),
             24 => self.mode != 4 && self.preview.is_none(),
-            23 => self.demo.is_none() && !self.projects.is_empty(),
+            23 => {
+                self.queue.is_some()
+                    || self.demo.is_none() && !self.active() && !self.projects.is_empty()
+            }
             20 => self.projects.len() < 16,
             21 => !self.saved.is_empty(),
             16 => {
@@ -369,8 +382,9 @@ impl Home {
     }
     fn refresh(&self, h: HWND) {
         unsafe {
-            for id in 10..=24 {
+            for id in 10..=28 {
                 let b = GetDlgItem(h, id);
+                ShowWindow(b, if self.visible(id) { SW_SHOWNA } else { SW_HIDE });
                 SetWindowTextW(b, wide(&self.label(id)).as_ptr());
                 windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(
                     b,
@@ -381,130 +395,291 @@ impl Home {
             InvalidateRect(h, null(), 0);
         }
     }
-    fn paint(&self, c: &mut Canvas) {
-        c.rect(0, 0, 624, 548, BG);
-        c.logo(30, 22, 36);
-        c.text(76, 40, 265, 24, WHITE, Title, "SideLab");
-        c.text(180, 41, 390, 14, MUTED, Body, env!("CARGO_PKG_VERSION"));
-        c.rect(32, 79, 560, 1, 0x303239);
-        c.text(
-            32,
-            110,
-            590,
-            21,
-            WHITE,
-            Title,
-            self.tr("Task monitor", "Монитор задач"),
-        );
-        let hint = match self.mode {
-            0 => self.tr(
-                "Uses a second display if available, otherwise a compact window.",
-                "Второй экран или мини-окно, если монитор один.",
-            ),
-            1 => self.tr(
-                "Fills a second display. Falls back to a normal window.",
-                "Весь второй экран или обычное окно на основном.",
-            ),
-            2 => self.tr(
-                "Opens a resizable window on the main display.",
-                "Окно на основном экране с изменяемым размером.",
-            ),
-            3 => self.tr(
-                "A small monitor in the bottom right corner.",
-                "Мини-окно в правом нижнем углу.",
-            ),
-            _ => self.tr(
-                "No monitor. Choose another mode to preview a task.",
-                "Окно скрыто. Для демо выберите другой режим.",
-            ),
-        };
-        c.text(32, 140, 592, 16, MUTED, Body, hint);
-        c.rect(32, 234, 560, 1, 0x303239);
-        c.text(
-            32,
-            264,
-            390,
-            21,
-            WHITE,
-            Title,
-            self.tr("Connect an assistant", "Подключение ИИ"),
-        );
-        c.text(
-            395,
-            265,
-            592,
-            15,
-            MUTED,
-            Right,
-            self.tr("Optional", "По желанию"),
-        );
-        c.text(
-            32,
-            295,
-            592,
-            16,
-            MUTED,
-            Body,
-            self.tr(
-                "Check folders locally. Connect to share summaries with an assistant.",
-                "Проверьте папки локально или подключите ИИ для доступа к итогам.",
-            ),
-        );
-        let status = if self.client == 5 {
-            self.tr("Standard MCP JSON", "Стандартный JSON для MCP")
-        } else if self.client == 4 {
-            self.tr(
-                "Paste the command into PowerShell",
-                "Вставьте команду в PowerShell",
-            )
-        } else if self.custom {
-            self.tr(
-                "Custom config · read only",
-                "Своя конфигурация · только чтение",
-            )
-        } else if !self.saved.is_empty() && self.projects.is_empty() {
-            self.tr(
-                "Use Disconnect to remove all folders",
-                "Чтобы убрать все папки, нажмите «Отключить»",
-            )
-        } else if !self.saved.is_empty() && self.projects != self.saved {
-            self.tr("Unsaved changes", "Изменения не сохранены")
-        } else if !self.saved.is_empty() {
-            self.tr(
-                "Configured · reload client after edits",
-                "Настроено · после правок нужен перезапуск",
-            )
-        } else if self.detected[self.client] {
-            self.tr("Settings folder found", "Папка настроек найдена")
+    fn poll(&mut self, h: HWND) {
+        let dir = self.file.parent().unwrap();
+        let Ok(next) = jobs::current(dir) else { return };
+        if next != self.report {
+            let previous = self.active();
+            self.report = next;
+            if previous != self.active() {
+                self.refresh(h);
+            }
+            studio::progress(h, &self.report);
+            if self.page == 26 && !self.active() {
+                self.history = jobs::history(dir).unwrap_or_default();
+            }
+            unsafe {
+                InvalidateRect(h, null(), 0);
+            }
+        }
+    }
+    fn marker(page: i32) -> i32 {
+        if page == 25 {
+            96
         } else {
-            self.tr(
-                "Open the client first, or copy config",
-                "Откройте клиент или скопируйте настройки",
-            )
-        };
-        c.text(
-            249,
-            340,
-            592,
-            15,
-            if self.detected[self.client] {
-                0x96ddc5
-            } else {
-                MUTED
-            },
-            Body,
-            status,
+            194 + (page - 26) * 49
+        }
+    }
+    fn visible(&self, id: i32) -> bool {
+        match id {
+            10 => self.page == 25,
+            24 => self.page == 25 && self.queue.is_none(),
+            12 => self.page == 25 || self.page == 27 && self.queue.is_some(),
+            23 => self.page == 27 || self.page == 25 && self.queue.is_some(),
+            13 | 14 | 20 => matches!(self.page, 27 | 28),
+            15 | 16 | 21 | 22 => self.page == 28,
+            _ => true,
+        }
+    }
+    fn paint(&self, c: &mut Canvas) {
+        use studio::{LINE, PANEL};
+        c.rect(0, 0, 800, 534, PANEL);
+        c.logo(23, 16, 31);
+        c.rounded(
+            6,
+            studio::marker(Self::marker(self.page)),
+            3,
+            27,
+            1,
+            appearance::accent(),
         );
-        c.rect(32, 485, 560, 1, 0x303239);
-        c.text(
-            32,
-            516,
-            314,
-            14,
-            crate::appearance::accent(),
-            Body,
-            &self.notice,
-        );
+        c.text(64, 32, 175, 22, WHITE, Title, "SideLab");
+        c.text(185, 32, 340, 14, MUTED, Time, env!("CARGO_PKG_VERSION"));
+        c.rect(0, 63, 800, 1, LINE);
+        c.rect(187, 64, 1, 470, LINE);
+        c.rect(188, 469, 612, 1, LINE);
+        c.text(217, 501, 775, 15, appearance::accent(), Body, &self.notice);
+        let s = &self.report;
+        let a = appearance::accent();
+        match self.page {
+            25 => {
+                let (state, color, _) = dashboard::state(s);
+                if let Some(task) = s["task"].as_str() {
+                    c.text(218, 113, 648, 27, WHITE, Title, task);
+                    c.text(649, 113, 772, 16, color, Right, state);
+                    let now = if s["status"] == "running" {
+                        jobs::now()
+                    } else {
+                        s["end"].as_f64().unwrap_or_default()
+                    };
+                    let elapsed = dashboard::duration(now - s["start"].as_f64().unwrap_or(now));
+                    let n = s["output"].as_u64().unwrap_or(0);
+                    let count = if let Some(p) = studio::fraction(s) {
+                        c.rect(218, 179, 554, 6, LINE);
+                        c.rect(218, 179, (554. * studio::shown(p)).round() as i32, 6, color);
+                        format!("{} / {}   ·   {:.0}%", n, s["total"], 100. * p)
+                    } else {
+                        c.rect(218, 181, 554, 1, LINE);
+                        format!(
+                            "{}   {}",
+                            n,
+                            if s["pid"].is_number() {
+                                self.tr("output lines", "строк вывода")
+                            } else {
+                                self.tr("files", "файлов")
+                            }
+                        )
+                    };
+                    c.text(218, 153, 640, 15, MUTED, Time, &count);
+                    c.text(650, 153, 772, 15, MUTED, Right, &elapsed);
+                    if let Some(lines) = s["lines"].as_array() {
+                        for (i, row) in lines.iter().skip(lines.len().saturating_sub(3)).enumerate()
+                        {
+                            let y = 220 + 52 * i as i32;
+                            match row[1].as_str() {
+                                Some("ok") => studio::glyph(c, 7, 218, y - 11, 0x92cbaf),
+                                Some("progress") => studio::glyph(c, 6, 218, y - 11, a),
+                                Some("error") => c.text(222, y, 240, 20, 0xffaaa6, Title, "!"),
+                                _ => c.rounded(225, y - 3, 6, 6, 3, MUTED),
+                            }
+                            c.text(252, y, 676, 16, WHITE, Body, row[2].as_str().unwrap_or(""));
+                            c.text(677, y, 772, 15, MUTED, Right, &dashboard::clock(&row[0]));
+                            c.rect(218, y + 26, 554, 1, LINE);
+                        }
+                    }
+                } else {
+                    for i in [2, 1, 0] {
+                        let x = 235 + i * 11;
+                        let y = 175 - i * 11;
+                        let ink = if i == 0 { a } else { 0x495465 };
+                        c.rect(x, y, 115, 80, ink);
+                        c.rect(x + 2, y + 2, 111, 76, PANEL);
+                        c.rect(x, y + 15, 115, 2, ink);
+                        c.rect(x + 10, y + 8, 7, 2, ink);
+                    }
+                    c.text(270, 222, 349, 25, a, Time, ">_");
+                    c.text(
+                        401,
+                        187,
+                        775,
+                        29,
+                        WHITE,
+                        Title,
+                        self.tr("No tasks yet", "Задач пока нет"),
+                    );
+                    c.text(
+                        401,
+                        228,
+                        775,
+                        16,
+                        MUTED,
+                        Body,
+                        self.tr(
+                            "Try 24 local checks in 15 seconds.",
+                            "24 локальные проверки за 15 секунд.",
+                        ),
+                    );
+                    c.text(
+                        401,
+                        255,
+                        775,
+                        16,
+                        MUTED,
+                        Body,
+                        self.tr(
+                            "Or choose a project in Folders.",
+                            "Или выберите проект в разделе «Папки».",
+                        ),
+                    );
+                }
+                if self.mode == 4 {
+                    c.text(
+                        218,
+                        377,
+                        771,
+                        15,
+                        MUTED,
+                        Body,
+                        self.tr(
+                            "Select a display mode to preview a task.",
+                            "Для просмотра выберите режим экрана.",
+                        ),
+                    );
+                }
+            }
+            26 => {
+                c.text(
+                    218,
+                    114,
+                    771,
+                    27,
+                    WHITE,
+                    Title,
+                    self.tr("Recent tasks", "Недавние задачи"),
+                );
+                if self.history.is_empty() {
+                    c.text(
+                        218,
+                        185,
+                        771,
+                        17,
+                        MUTED,
+                        Body,
+                        self.tr(
+                            "Completed tasks will appear here.",
+                            "Завершённые задачи появятся здесь.",
+                        ),
+                    );
+                }
+                for (i, r) in self.history.iter().take(6).enumerate() {
+                    let y = 170 + i as i32 * 49;
+                    let (label, color, _) = dashboard::state(r);
+                    c.text(218, y, 305, 14, MUTED, Time, &dashboard::clock(&r["start"]));
+                    c.text(
+                        312,
+                        y,
+                        650,
+                        16,
+                        WHITE,
+                        Body,
+                        r["task"].as_str().unwrap_or(""),
+                    );
+                    c.text(650, y, 772, 15, color, Right, label);
+                    c.rect(218, y + 23, 554, 1, LINE);
+                }
+            }
+            _ => {
+                let connect = self.page == 28;
+                c.text(218, 114, 770, 27, WHITE, Title, &self.label(self.page));
+                c.text(
+                    218,
+                    157,
+                    770,
+                    16,
+                    MUTED,
+                    Body,
+                    if connect {
+                        self.tr(
+                            "Share project summaries with an assistant via MCP.",
+                            "Предоставьте ИИ доступ к сводкам проектов через MCP.",
+                        )
+                    } else {
+                        self.tr(
+                            "Check up to 16 folders locally. Sharing requires confirmation.",
+                            "Проверка до 16 папок. Для передачи сводок нужно подтверждение.",
+                        )
+                    },
+                );
+                c.text(
+                    435,
+                    213,
+                    770,
+                    15,
+                    MUTED,
+                    Body,
+                    self.tr("Folder list for this client", "Список папок клиента"),
+                );
+                let status = if self.client == 5 {
+                    self.tr("Standard MCP JSON", "Стандартный JSON для MCP")
+                } else if self.client == 4 {
+                    self.tr(
+                        "Paste the command into PowerShell",
+                        "Вставьте команду в PowerShell",
+                    )
+                } else if self.custom {
+                    self.tr(
+                        "Custom config · read only",
+                        "Своя конфигурация · только чтение",
+                    )
+                } else if !self.saved.is_empty() && self.projects.is_empty() {
+                    self.tr(
+                        "Use Disconnect to remove all folders",
+                        "Чтобы убрать все папки, нажмите «Отключить»",
+                    )
+                } else if !self.saved.is_empty() && self.projects != self.saved {
+                    self.tr("Unsaved changes", "Изменения не сохранены")
+                } else if !self.saved.is_empty() {
+                    self.tr(
+                        "Configured · reload client after edits",
+                        "Настроено · после правок нужен перезапуск",
+                    )
+                } else if self.detected[self.client] {
+                    self.tr("Settings folder found", "Папка настроек найдена")
+                } else {
+                    self.tr(
+                        "Open the client first, or copy config",
+                        "Откройте клиент или скопируйте настройки",
+                    )
+                };
+
+                c.text(
+                    218,
+                    337,
+                    775,
+                    15,
+                    MUTED,
+                    Body,
+                    if connect {
+                        status
+                    } else {
+                        self.tr(
+                            "The folder menu lets you replace or remove a project.",
+                            "В меню папки можно заменить или убрать проект.",
+                        )
+                    },
+                );
+            }
+        }
     }
     fn action(&mut self, h: HWND, id: i32, back: bool) -> Result<()> {
         if !self.enabled(id) {
@@ -512,6 +687,13 @@ impl Home {
         }
         self.notice.clear();
         match id {
+            25..=28 => {
+                studio::slide(h, Self::marker(self.page), Self::marker(id));
+                self.page = id;
+                if id == 26 {
+                    self.history = jobs::history(self.file.parent().unwrap())?;
+                }
+            }
             10 => {
                 let mode = (self.mode + if back { 4 } else { 1 }) % 5;
                 save(&self.file, "mode", json!(tray::MODES[mode]))?;
@@ -680,48 +862,16 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
         match msg {
             WM_DRAWITEM => {
                 let item = &*(l as *const DRAWITEMSTRUCT);
-                SetBkMode(item.hDC, TRANSPARENT as _);
-                let mut c = Canvas(item.hDC);
-                let id = item.CtlID;
-                let primary = id == 12 || id == 16;
-                let disabled = item.itemState & ODS_DISABLED != 0;
-                let pressed = item.itemState & ODS_SELECTED != 0;
-                let (width, height) = (item.rcItem.right, item.rcItem.bottom);
-                let (bg, fg) = if disabled {
-                    (0x191b20, 0x848998)
-                } else if primary {
-                    (
-                        if pressed {
-                            0x9da6ad
-                        } else {
-                            crate::appearance::accent()
-                        },
-                        0x111215,
-                    )
-                } else if pressed {
-                    (0x36394a, WHITE)
-                } else if (17..=19).contains(&id) {
-                    (BG, MUTED)
-                } else {
-                    (0x23252c, WHITE)
-                };
-                c.rect(0, 0, width, height, BG);
-                c.rounded(0, 0, width, height, 7, bg);
-                let mut t = [0u16; 520];
-                let n = GetWindowTextW(item.hwndItem, t.as_mut_ptr(), 520);
-                let text = String::from_utf16_lossy(&t[..n as usize]);
-                c.text(
-                    12,
-                    height / 2,
-                    width - 10,
-                    if id >= 15 { 15 } else { 16 },
-                    fg,
-                    if primary { Title } else { Body },
-                    &text,
+                let id = item.CtlID as i32;
+                let active = !ptr.is_null() && (*ptr).page == id;
+                let nav = matches!(id, 11 | 17 | 25..=28);
+                studio::button(
+                    item,
+                    matches!(id, 12 | 16) || id == 23 && !ptr.is_null() && (*ptr).queue.is_none(),
+                    nav || matches!(id, 18 | 19),
+                    active,
+                    nav.then_some(id),
                 );
-                if item.itemState & ODS_FOCUS != 0 {
-                    DrawFocusRect(item.hDC, &item.rcItem);
-                }
                 1
             }
             WM_COMMAND if !ptr.is_null() => {
@@ -730,7 +880,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     PostMessageW(h, WM_CLOSE, 0, 0);
                     return 0;
                 }
-                if !(10..=24).contains(&id) {
+                if !(10..=28).contains(&id) || !(*ptr).visible(id) {
                     return 0;
                 }
                 SetWindowLongPtrW(h, GWLP_USERDATA, 0);
@@ -789,8 +939,35 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 (*ptr).refresh(h);
                 0
             }
+            WM_TIMER
+                if studio::tick(
+                    h,
+                    w,
+                    Some(RECT {
+                        left: 218,
+                        top: 179,
+                        right: 772,
+                        bottom: 185,
+                    }),
+                ) =>
+            {
+                0
+            }
             WM_TIMER if !ptr.is_null() => {
                 let home = &mut *ptr;
+                home.poll(h);
+                if home.page == 25 && home.report["status"] == "running" {
+                    InvalidateRect(
+                        h,
+                        &RECT {
+                            left: 650,
+                            top: 134,
+                            right: 772,
+                            bottom: 171,
+                        },
+                        0,
+                    );
+                }
                 let mut changed = false;
                 if home
                     .update
@@ -880,8 +1057,15 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             WM_PAINT if !ptr.is_null() => {
                 let mut ps = PAINTSTRUCT::default();
                 let dc = BeginPaint(h, &mut ps);
-                SetBkMode(dc, TRANSPARENT as _);
-                (*ptr).paint(&mut Canvas(dc));
+                view::buffered(
+                    dc,
+                    RECT {
+                        right: 800,
+                        bottom: 534,
+                        ..Default::default()
+                    },
+                    |c| (*ptr).paint(c),
+                );
                 EndPaint(h, &ps);
                 0
             }
@@ -905,6 +1089,9 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
     crate::appearance::apply(&cfg);
     let detected = std::array::from_fn(ai::detected);
     let mut home = Box::new(Home {
+        page: 25,
+        report: Value::Null,
+        history: vec![],
         mode: tray::MODES
             .iter()
             .position(|m| cfg["mode"] == *m)
@@ -959,8 +1146,8 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         }
         let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
         let mut r = RECT {
-            right: 624,
-            bottom: 548,
+            right: 800,
+            bottom: 534,
             ..Default::default()
         };
         AdjustWindowRect(&mut r, style, 0);
@@ -984,21 +1171,25 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         SetWindowLongPtrW(h, GWLP_USERDATA, (&raw mut *home) as _);
         DwmSetWindowAttribute(h, 20, (&1i32 as *const i32).cast(), 4);
         for (id, x, y, width, height) in [
-            (10, 32, 165, 155, 44),
-            (11, 195, 165, 158, 44),
-            (24, 361, 165, 107, 44),
-            (12, 476, 165, 116, 44),
-            (13, 32, 318, 202, 44),
-            (14, 32, 372, 279, 42),
-            (20, 319, 372, 126, 42),
-            (23, 453, 372, 139, 42),
-            (15, 32, 424, 188, 42),
-            (22, 228, 424, 108, 42),
-            (21, 344, 424, 117, 42),
-            (16, 469, 424, 123, 42),
-            (17, 314, 497, 114, 36),
-            (18, 430, 497, 162, 36),
-            (19, 494, 21, 98, 38),
+            (25, 13, 87, 161, 45),
+            (11, 13, 136, 161, 45),
+            (26, 13, 185, 161, 45),
+            (27, 13, 234, 161, 45),
+            (28, 13, 283, 161, 45),
+            (17, 13, 332, 161, 45),
+            (18, 9, 478, 170, 42),
+            (19, 669, 12, 108, 39),
+            (10, 218, 402, 177, 44),
+            (24, 404, 402, 146, 44),
+            (12, 630, 402, 142, 44),
+            (13, 218, 191, 202, 44),
+            (14, 218, 256, 398, 44),
+            (20, 626, 256, 146, 44),
+            (23, 466, 402, 154, 44),
+            (15, 207, 388, 191, 44),
+            (22, 406, 388, 97, 44),
+            (21, 511, 388, 119, 44),
+            (16, 638, 388, 141, 44),
         ] {
             let b = CreateWindowExW(
                 0,
@@ -1018,14 +1209,29 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
                 return Err("Failed to create control".into());
             }
         }
+        if !test {
+            home.poll(h);
+        }
         home.refresh(h);
         if test {
-            for id in 10..=24 {
+            home.report = json!({"status":"running"});
+            assert!(!home.enabled(12));
+            home.report = Value::Null;
+            for page in [26, 27, 28, 25] {
+                SendMessageW(h, WM_COMMAND, page, 0);
+                assert_eq!(home.page, page as i32);
+                assert_eq!(home.visible(16), page == 28);
+                assert_eq!(home.visible(14), matches!(page, 27 | 28));
+            }
+            for id in 10..=28 {
                 assert!(!GetDlgItem(h, id).is_null());
             }
             assert!(!home.enabled(16));
             // Exercise client switching without reading personal settings.
             home.client = 4;
+            SendMessageW(h, WM_COMMAND, 13, 0);
+            assert_eq!(home.client, 4);
+            SendMessageW(h, WM_COMMAND, 28, 0);
             let original = home.client;
             SendMessageW(h, WM_COMMAND, 13, 0);
             assert_ne!(original, home.client);
@@ -1043,6 +1249,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             SetTimer(h, 1, 1000, None);
             let mut m = MSG::default();
             while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+                studio::hover(h, &m);
                 let id = GetDlgCtrlID(m.hwnd);
                 if m.message == WM_KEYDOWN && matches!(id, 10 | 13) && matches!(m.wParam, 37 | 39) {
                     SendMessageW(

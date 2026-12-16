@@ -1,29 +1,60 @@
-# <img src="assets/sidelab.svg" width="36" alt=""> SideLab
+![SideLab 0.9.0 for Windows — Studio showing a task in progress](assets/banner.png)
 
-**Follow a Windows task while you keep working.** See progress, elapsed time and the result on a second screen or in a small window. Give your AI assistant access to project checks only when you choose.
+# SideLab
 
-## [Download SideLab for Windows x64](https://github.com/HITeNzOFF/SideLab/releases/latest/download/SideLab-Setup.exe)
+SideLab lets you follow builds, check project files and share **one application window** with an AI assistant. Launch a supported Windows app on a private desktop so the assistant can use its controls while you keep using your mouse and keyboard.
 
-[Portable ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v0.8.0/SideLab-0.8.0-windows-x64.zip) · [Release notes and checksums](https://github.com/HITeNzOFF/SideLab/releases/latest) · [CLI reference](RUST.md) · [MCP guide](bridge/README.md)
+**[Download for Windows x64](https://github.com/HITeNzOFF/SideLab/releases/latest/download/SideLab-Setup.exe)** · [Portable ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.0/SideLab-0.9.0-windows-x64.zip) · [Watch the demo (MP4, 32 s)](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.0/SideLab-Studio.mp4) · [Release notes and checksums](https://github.com/HITeNzOFF/SideLab/releases/tag/v0.9.0)
 
-### Try it in three steps
+[Quick start](#quick-start) · [Studio](#studio-in-090) · [Assistant setup](#connect-an-assistant-optional) · [CLI reference](RUST.md) · [MCP guide](bridge/README.md) · [Troubleshooting](#privacy-and-troubleshooting)
 
-1. **Run SideLab-Setup.exe** and choose English or Russian. It installs for your Windows account and adds a Start menu shortcut. The installer is unsigned. If Windows shows an unknown publisher, verify the release and checksum before proceeding.
-2. **Open SideLab** from Start. Leave **Auto** selected for a second monitor or a compact window on one display.
-3. **Select Run demo.** Watch 24 local checks finish in 15 seconds. No terminal, administrator account, virtual machine or AI subscription is needed for the demo.
+## Quick start
 
-![Studio in Titanium during a local self-test, with task history and system-wide CPU and memory usage](assets/studio.png)
+1. **Install.** Run `SideLab-Setup.exe`, choose English or Russian and open SideLab from Start. The installer is unsigned. Compare its SHA-256 hash with [SHA256SUMS](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.0/SHA256SUMS) before running it.
+2. **Choose a display.** Leave **Auto** selected for a second screen or a compact monitor on a single display. Choose **Window** for a resizable view.
+3. **Select Run demo on Home.** Follow 24 local checks in 15 seconds. No terminal, administrator rights, VM or AI account required.
 
-## What's new in 0.8.0
+**Portable setup.** Extract the whole ZIP to a writable folder and open `SideLabUI.exe`. Keep both executables together. The tray menu can reopen the main window.
 
-- **Run a queue locally.** Choose up to 16 folders and select **Check folders**. Pause, resume or cancel the queue. Press **H** in the monitor to review results. For an assistant, `check_projects` checks several aliases in one request and `brief` keeps replies short.
-- **Follow a private window.** Choose **Live view** for a configured window with image permission. Use `auto --live` for a temporary preview. With separate action permission, an assistant can select an item in a supported list and verify the selection. It can also wait for a button to become enabled or a message to disappear.
-- **Connect Gemini CLI.** Choose Gemini CLI on the start screen or use the [manual setup](#manual-assistant-setup). Existing connections keep their permissions.
-- **Control resource use.** Set optional CPU and memory limits for new Windows command trees. Task monitors close after five idle minutes by default. A monitor opened manually stays open. If a task is marked interrupted, inspect the result before retrying.
+<details>
+<summary>Preview the demo · 13 seconds at 2.5× speed</summary>
+
+[![A local test runs from start to finish, followed by History, Connect and the Settings tabs](assets/demo.gif)](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.0/SideLab-Studio.mp4)
+
+The [full recording](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.0/SideLab-Studio.mp4) runs at normal speed. It shows the built-in checks and interface, without a live AI session.
+
+</details>
+
+## Studio in 0.9.0
+
+Home now shows the latest task, elapsed time and the three most recent events. When the total is known, the progress bar follows completed steps. For commands with no fixed total, follow the output count and elapsed time. SideLab disables **Run demo** while a task is active.
+
+![SideLab Home with the Studio sidebar, task progress and recent events](assets/home.png)
+
+| Open | What you can do |
+| --- | --- |
+| **Monitor** | Follow a task on a second screen or in a window. See the event log and system-wide CPU and memory usage. |
+| **History** | Review the six latest archived tasks. Press **H** in the monitor to browse saved reports. |
+| **Folders** | Check up to 16 local folders in order. Pause, resume or cancel the queue without connecting an assistant. |
+| **Connect** | Choose an MCP client, review shared folders and test the connection. |
+| **Settings** | Preview themes, select a logo color, choose a display and set limits for new commands. |
+
+<details>
+<summary>First launch and full task monitor</summary>
+
+![The empty Home screen offers a demo or a local folder check](assets/welcome.png)
+
+![Studio monitor showing task activity, recent tasks and Windows resource usage](assets/studio.png)
+
+</details>
 
 ## Choose a theme and logo color
 
-Open **Settings**, choose **Theme** and **Logo color** independently, then select **Save**. **Studio** with **Titanium** is the default. Choose **Window** or **Second display** to see a full layout. Below 900 × 500 pixels of usable space, the monitor switches to a compact layout.
+Open **Settings → Appearance**, pick a theme and logo color independently, then select **Save**. **Studio** and **Titanium** are the defaults. Short transitions on progress bars, navigation and buttons respect the Windows animation setting.
+
+![Appearance with six theme previews and eight logo colors](assets/settings.png)
+
+Choose **Window** or **Second display** to see a full layout. Below 900 × 500 pixels of usable space, the monitor switches to a compact layout.
 
 | Theme | What you see |
 | --- | --- |
@@ -36,17 +67,15 @@ Open **Settings**, choose **Theme** and **Logo color** independently, then selec
 
 Choose Titanium, Glacier, Jade, Volt, Ember, Copper, Iris or Signal for the in-app logo and accents. The executable icon stays Titanium. SideLab loads Onest and JetBrains Mono privately on Windows.
 
-![Settings with independent theme and logo color controls, display mode, timers and resource limits](assets/settings.png)
-
-**Using the ZIP?** Extract the whole folder to a writable location and open **SideLabUI.exe**. Keep the two executables together. The tray menu can reopen the main window after you close it.
+Under **Display & idle**, set the display mode, preview interval and idle timers. Task monitors close after five idle minutes by default. A monitor opened manually stays open. Under **Performance**, optional CPU and memory limits apply to new Windows command trees.
 
 ## Connect an assistant (optional)
 
-1. Select a client and choose a project folder. Use **+ Add folder** to share up to 16 folders.
+1. Open **Connect**, select a client and choose a project folder. Use **+ Add folder** to share up to 16 folders.
 2. Select **Test MCP** to check the local server and the project list. This works before connecting.
 3. Select **Connect** and review the folders and settings file. Reload the client, then ask it to **“Use SideLab to check `project` and summarize any failures.”** This last step confirms the client can reach SideLab.
 
-![SideLab start screen with display options, demo and optional assistant setup](assets/welcome.png)
+![Connect with Codex selected, a project folder picker and MCP controls](assets/connect.png)
 
 | Client | Setup |
 | --- | --- |
@@ -62,7 +91,7 @@ Use the folder menu to replace or remove a folder, then select **Save folders**.
 ## What can I do next?
 
 - **Watch a real command.** Run a build or test suite through [watch](#follow-a-real-build). The monitor keeps timestamps, line counts and the exit result. Raw output stays out of the dashboard.
-- **Check a folder.** Validate supported files and compare results with the previous run. A project check does not run your code.
+- **Check a folder.** Open **Folders**, choose your project and select **Check folders**. Validate supported files and compare results with the previous run. A project check does not run your code.
 - **Use a separate desktop.** Launch a supported Windows tool on a private desktop or set up an [optional Debian guest](outputs/lab/guest.md). Some programs reuse an existing window or open dialogs on your main desktop.
 
 ## Common questions
@@ -130,7 +159,7 @@ Log summaries count lines matching error and warning patterns, including common 
 
 ## One display or two
 
-Open **Settings** from the tray. Click a setting or use the arrow keys, then select **Save**. Right-click a viewer for quick adjustments. Press Esc in the viewer to close it.
+Open **Settings → Display & idle**. Click a setting or use the left and right arrow keys, then select **Save**. Right-click a viewer for quick adjustments. Press Esc in the viewer to close it.
 
 | Display mode | Behavior |
 | --- | --- |

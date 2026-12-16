@@ -40,7 +40,7 @@ pub(super) fn hit(w: i32, h: i32, x: i32, y: i32, reading: bool) -> Option<usize
         _ => None,
     }
 }
-fn unit(w: i32, h: i32) -> i32 {
+pub(crate) fn unit(w: i32, h: i32) -> i32 {
     (w / 80).min(h / 45).clamp(13, 36)
 }
 
@@ -296,12 +296,18 @@ pub(super) fn draw(c: &mut impl Surface, w: i32, h: i32, s: &Value) {
             (u / 4).min((r - x) / parts / 3)
         };
         let width = r - x;
+        #[cfg(windows)]
+        let ratio = if studio && archive.is_none() {
+            ratio.map(crate::studio::shown)
+        } else {
+            ratio
+        };
         for i in 0..parts {
             let left = x + i * width / parts;
             let len = x + (i + 1) * width / parts - left - gap;
             c.rect(left, y, len, height, RULE);
             if let Some(p) = ratio {
-                let fill = if !tall && parts > 1 {
+                let fill = if !tall && !studio && parts > 1 {
                     if (i as u64) < n { len } else { 0 }
                 } else {
                     ((width as f64 * p).round() as i32 + x - left).clamp(0, len)

@@ -10,6 +10,7 @@ mod route;
 mod scan;
 mod settings_ui;
 mod setup;
+mod studio;
 mod transfer;
 mod tray;
 mod view;

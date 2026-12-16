@@ -1,6 +1,6 @@
 # MCP over stdio
 
-Open SideLab, select a client and choose up to 16 project folders. SideLab assigns `project`, `project2` and subsequent aliases in list order with automatic file detection. Check summaries are enabled. Details, logs, screenshots and control of windows are disabled by default.
+In SideLab, open **Connect**, select a client and choose up to 16 project folders. SideLab assigns `project`, `project2` and subsequent aliases in list order with automatic file detection. Check summaries are enabled. Details, logs, screenshots and control of windows are disabled by default.
 
 | Client | Settings used by Connect |
 | --- | --- |

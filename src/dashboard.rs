@@ -152,7 +152,7 @@ fn date(seconds: f64) -> [u16; 6] {
         ]
     }
 }
-fn clock(stamp: &Value) -> String {
+pub(crate) fn clock(stamp: &Value) -> String {
     if let Some(v) = stamp.as_f64() {
         let [_, _, _, h, m, s] = date(v);
         format!("{h:02}:{m:02}:{s:02}")
@@ -160,7 +160,7 @@ fn clock(stamp: &Value) -> String {
         stamp.as_str().unwrap_or_default().to_string()
     }
 }
-fn duration(seconds: f64) -> String {
+pub(crate) fn duration(seconds: f64) -> String {
     let t = seconds.max(0.) as u64;
     if t < 3600 {
         format!("{:02}:{:02}", t / 60, t % 60)
@@ -196,6 +196,8 @@ const MUTED: u32 = 0xa7adbb;
 mod layouts;
 #[cfg(windows)]
 use crate::appearance::{accent, theme};
+#[cfg(windows)]
+pub(crate) use layouts::unit;
 #[cfg(unix)]
 fn theme() -> &'static str {
     "Studio"
@@ -206,7 +208,7 @@ fn accent() -> u32 {
 }
 const MINT: u32 = 0x96ddc5;
 const RED: u32 = 0xffaaa6;
-fn state(s: &Value) -> (&'static str, u32, u32) {
+pub(crate) fn state(s: &Value) -> (&'static str, u32, u32) {
     match s["status"].as_str() {
         Some("ok") => ("Completed", MINT, 0x20332f),
         Some("running") => ("Running", accent(), 0x2a2d41),
