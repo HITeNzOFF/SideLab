@@ -167,7 +167,9 @@ fn window(d: &Value, tool: &str, a: &Value, timeout: u64, previous: &mut Value) 
         Ok(text(result))
     }
 }
-fn run_worker(mode: &str, q: &Value, timeout: u64) -> Result<Value> {
+pub(crate) fn run_worker(mode: &str, q: &Value, timeout: u64) -> Result<Value> {
+    let d = &q["desktop"];
+    crate::session::check(d)?;
     let mut child = Command::new(std::env::current_exe()?)
         .arg(mode)
         .creation_flags(0x08000000)
@@ -186,7 +188,16 @@ fn run_worker(mode: &str, q: &Value, timeout: u64) -> Result<Value> {
         output.read_to_end(&mut buf).map(|_| buf)
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout);
+    let mut last = std::time::Instant::now();
     while child.try_wait()?.is_none() {
+        if last.elapsed().as_millis() >= 100 {
+            if let Err(e) = crate::session::check(d) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e);
+            }
+            last = std::time::Instant::now();
+        }
         if std::time::Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
@@ -198,6 +209,7 @@ fn run_worker(mode: &str, q: &Value, timeout: u64) -> Result<Value> {
     if !child.wait()?.success() {
         return Err("Worker failed".into());
     }
+    crate::session::check(d)?;
     Ok(serde_json::from_slice(&out)?)
 }
 fn delta(mut r: Value, a: &Value, prev: &mut Value) -> Result<Value> {
@@ -423,7 +435,12 @@ pub fn validate(c: &Value) -> Result<()> {
     }
     Ok(())
 }
-pub fn serve(c: Value) -> Result<()> {
+pub fn serve(path: Option<&Path>, client: usize) -> Result<()> {
+    let mut c = if let Some(p) = path {
+        crate::read(p)?
+    } else {
+        json!({})
+    };
     validate(&c)?;
     let mut input = io::stdin().lock();
     let mut ready = false;
@@ -453,22 +470,47 @@ pub fn serve(c: Value) -> Result<()> {
         let Some(id) = req.get("id") else { continue };
         let mut reply = json!({"jsonrpc":"2.0","id":id});
 
+        if ready && matches!(req["method"].as_str(), Some("tools/list" | "tools/call")) {
+            if let Some(p) = path {
+                // Never adopt changed permissions in a running manual connection.
+                if !crate::read(p).is_ok_and(|v| v == c) {
+                    return Err("Config changed. Reconnect.".into());
+                }
+            } else {
+                let next = crate::session::current(client).unwrap_or_else(|_| json!({}));
+                if next != c {
+                    previous = Value::Null;
+                    c = next;
+                }
+            }
+        }
         match req["method"].as_str().unwrap_or("") {
             "initialize" => {
                 ready = true;
                 reply["result"] = json!({"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"SideLab","version":env!("CARGO_PKG_VERSION")}})
             }
             "ping" => reply["result"] = json!({}),
-            "tools/list" if ready => reply["result"] = json!({"tools":tools(&c)}),
+            "tools/list" if ready => {
+                let mut list = tools(&c);
+                if path.is_none() {
+                    list.retain(|t| window_tool(&t["name"]));
+                }
+                reply["result"] = json!({"tools":list})
+            }
             "tools/call" if ready => {
-                reply["result"] =
-                    call(&c, &req["params"], &mut previous).unwrap_or_else(|e| {
-    let reason = match e.downcast_ref::<io::Error>().map(io::Error::kind) {
-        Some(io::ErrorKind::TimedOut) => "Timeout",
-        _ => "Unavailable or denied",
-    };
-    json!({"isError":true,"content":[{"type":"text","text":format!("{reason}. Verify state before retrying.")}]})
-})
+                let params = &req["params"];
+                let result = if path.is_none() && !window_tool(&params["name"]) {
+                    Err("Window tools only".into())
+                } else {
+                    call(&c, params, &mut previous)
+                };
+                reply["result"] = result.unwrap_or_else(|e| {
+                    let reason = match e.downcast_ref::<io::Error>().map(io::Error::kind) {
+                        Some(io::ErrorKind::TimedOut) => "Timeout",
+                        _ => "Unavailable or denied",
+                    };
+                    json!({"isError":true,"content":[{"type":"text","text":format!("{reason}. Verify state before retrying.")}]})
+                })
             }
             _ => reply["error"] = json!({"code":-32601,"message":"Unsupported method"}),
         }
@@ -476,6 +518,9 @@ pub fn serve(c: Value) -> Result<()> {
         io::stdout().flush()?;
     }
     Ok(())
+}
+fn window_tool(name: &Value) -> bool {
+    name.as_str().is_some_and(|s| s.starts_with("window_"))
 }
 #[test]
 fn changed_rows() {

@@ -111,7 +111,7 @@ pub fn tick(h: HWND, id: usize, area: Option<RECT>) -> bool {
                     left: 4,
                     top: 82,
                     right: 11,
-                    bottom: 336,
+                    bottom: 430,
                 }
             } else {
                 RECT {
@@ -225,16 +225,25 @@ pub fn button(
         let mut c = Canvas(item.hDC);
         SetBkMode(c.0, TRANSPARENT as _);
         c.rect(0, 0, w, h, PANEL);
-        c.rounded(0, 0, w, h, 6, if d { bg } else { hot(item.hwndItem, bg) });
-        let (x, style) = if let Some(k) = symbol {
-            glyph(&mut c, k, 13, h / 2 - 11, fg);
-            (45, Body)
-        } else {
-            (7, Center)
+        let bg = if d { bg } else { hot(item.hwndItem, bg) };
+        c.rounded(0, 0, w, h, 6, bg);
+        let y = h / 2 + i32::from(pressed);
+        let (x, style) = match (symbol, symbol.and_then(action_mask)) {
+            (_, Some(icon)) => {
+                let offset = (w - c.label_width(16, &t[..n as usize]) - ACTION_SPACE) / 2;
+                let left = offset.max(7);
+                draw_icon(&mut c, icon, left, y - ACTION as i32 / 2, fg, bg);
+                (left + ACTION_SPACE, Body)
+            }
+            (Some(k), None) => {
+                nav_icon(&mut c, k, 13, h / 2 - 11, fg, bg);
+                (45, Body)
+            }
+            (None, None) => (7, Center),
         };
         c.text(
             x,
-            h / 2 + i32::from(pressed),
+            y,
             w - 7,
             16,
             fg,
@@ -246,41 +255,99 @@ pub fn button(
         }
     }
 }
+// Phosphor Core 2.1.1, 22 px navigation and 18 px action masks from the original SVGs. See assets/Phosphor-MIT.txt.
+const ACTION: usize = 18;
+pub const ACTION_SPACE: i32 = ACTION as i32 + 8;
+fn action_mask(id: i32) -> Option<&'static [u8; ACTION * ACTION]> {
+    Some(match id {
+        20 => include_bytes!("../assets/phosphor/folder-plus.a8"),
+        15 => include_bytes!("../assets/phosphor/copy.a8"),
+        22 => include_bytes!("../assets/phosphor/pulse.a8"),
+        30 => include_bytes!("../assets/phosphor/play.a8"),
+        32 => include_bytes!("../assets/phosphor/eye.a8"),
+        39 => include_bytes!("../assets/phosphor/stethoscope.a8"),
+        18 => include_bytes!("../assets/phosphor/arrows-clockwise.a8"),
+        37 => include_bytes!("../assets/phosphor/shield-slash.a8"),
+        _ => return None,
+    })
+}
+const SIDE: usize = 22;
+fn mask(id: i32) -> &'static [u8; SIDE * SIDE] {
+    match id {
+        25 => include_bytes!("../assets/phosphor/house.a8"),
+        11 => include_bytes!("../assets/phosphor/pulse-duotone.a8"),
+        26 => include_bytes!("../assets/phosphor/clock-counter-clockwise.a8"),
+        27 => include_bytes!("../assets/phosphor/folder.a8"),
+        28 => include_bytes!("../assets/phosphor/link-simple.a8"),
+        29 => include_bytes!("../assets/phosphor/stack-simple-light.a8"),
+        17 => include_bytes!("../assets/phosphor/gear-six.a8"),
+        _ => unreachable!("unknown Studio navigation button"),
+    }
+}
+
+pub fn nav_icon(c: &mut Canvas, id: i32, x: i32, y: i32, fg: u32, bg: u32) {
+    draw_icon(c, mask(id), x, y, fg, bg);
+}
+fn draw_icon<const N: usize>(c: &mut Canvas, mask: &[u8; N], x: i32, y: i32, fg: u32, bg: u32) {
+    let pixels = mask.map(|a| {
+        let a = u32::from(a);
+        let channel = |shift: u32| {
+            let from = (bg >> shift) & 255;
+            let to = (fg >> shift) & 255;
+            ((from * (255 - a) + to * a + 127) / 255) << shift
+        };
+        channel(16) | channel(8) | channel(0)
+    });
+    let side = N.isqrt() as i32;
+    assert_eq!(N, (side * side) as usize);
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: side,
+            biHeight: -side,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    unsafe {
+        StretchDIBits(
+            c.0,
+            x,
+            y,
+            side,
+            side,
+            0,
+            0,
+            side,
+            side,
+            pixels.as_ptr().cast(),
+            &info,
+            DIB_RGB_COLORS,
+            SRCCOPY,
+        );
+    }
+}
+
+#[test]
+fn studio_masks() {
+    let mut seen = Vec::new();
+    let nav = [25, 11, 26, 27, 28, 29, 17].map(|id| mask(id).as_slice());
+    let actions = [20, 15, 22, 30, 32, 39, 18, 37].map(|id| action_mask(id).unwrap().as_slice());
+    for m in nav.into_iter().chain(actions) {
+        assert!(
+            m.contains(&0)
+                && m.iter().any(|&a| a > 180)
+                && m.iter().any(|&a| (1..255).contains(&a))
+        );
+        assert!(!seen.contains(&m));
+        seen.push(m);
+    }
+}
+
 pub fn glyph(c: &mut Canvas, id: i32, x: i32, y: i32, color: u32) {
     let strokes: &[&[i32]] = match id {
-        25 => &[&[
-            2, 10, 11, 2, 20, 10, 20, 20, 14, 20, 14, 13, 8, 13, 8, 20, 2, 20, 2, 10,
-        ]],
-        11 => &[
-            &[2, 3, 20, 3, 20, 16, 2, 16, 2, 3],
-            &[7, 20, 15, 20],
-            &[11, 16, 11, 20],
-            &[5, 10, 8, 10, 10, 7, 13, 12, 15, 9, 18, 9],
-        ],
-        26 => &[
-            &[2, 4, 2, 9, 7, 9],
-            &[
-                2, 9, 5, 4, 10, 2, 15, 3, 19, 6, 20, 12, 18, 17, 13, 20, 7, 19, 3, 16,
-            ],
-            &[11, 6, 11, 11, 15, 13],
-        ],
-        27 => &[
-            &[2, 4, 9, 4, 12, 7, 20, 7, 20, 19, 2, 19, 2, 4],
-            &[2, 10, 20, 10],
-        ],
-        28 => &[
-            &[8, 7, 12, 3, 16, 2, 20, 5, 20, 9, 15, 14],
-            &[14, 15, 10, 19, 6, 20, 2, 17, 2, 13, 7, 8],
-            &[7, 15, 15, 7],
-        ],
-        17 => &[
-            &[2, 6, 6, 6],
-            &[6, 3, 10, 3, 10, 9, 6, 9, 6, 3],
-            &[10, 6, 20, 6],
-            &[2, 16, 12, 16],
-            &[12, 13, 16, 13, 16, 19, 12, 19, 12, 13],
-            &[16, 16, 20, 16],
-        ],
         7 => &[&[3, 11, 8, 16, 19, 5]],
         _ => &[&[6, 3, 19, 11, 6, 19, 6, 3]],
     };

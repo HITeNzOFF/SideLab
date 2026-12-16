@@ -62,17 +62,19 @@ fn update_tags() {
     assert_eq!(version("0.5.0-rc1"), None);
     assert_eq!(version("1.2.3.4"), None);
 }
-fn choose(h: HWND, folder: bool) -> Result<Option<PathBuf>> {
+fn choose(h: HWND, kind: &str) -> Result<Option<PathBuf>> {
     use windows::Win32::{System::Com::*, UI::Shell::*};
     unsafe {
         let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        let flag = if folder {
+        let flag = if kind == "folder" {
             FOS_PICKFOLDERS
         } else {
             FOS_FILEMUSTEXIST
         };
         d.SetOptions(d.GetOptions()? | flag | FOS_FORCEFILESYSTEM | FOS_DONTADDTORECENT)?;
-        if !folder {
+        if kind == "app" {
+            d.SetTitle(windows::core::w!("SideLab · Windows application (.exe)"))?;
+        } else if kind == "json" {
             d.SetTitle(windows::core::w!(
                 "SideLab · Select a shared window configuration (.json)"
             ))?;
@@ -129,6 +131,7 @@ struct Home {
     file: PathBuf,
     mode: usize,
     client: usize,
+    session: session::Session,
     projects: Vec<PathBuf>,
     saved: Vec<PathBuf>,
     index: usize,
@@ -209,7 +212,7 @@ impl Home {
         } == IDYES)
     }
     fn choose_folder(&mut self, h: HWND, add: bool) -> Result<()> {
-        if let Some(path) = choose(h, true)? {
+        if let Some(path) = choose(h, "folder")? {
             check_path::Root::resolve(&path, None)?;
             if let Some(i) = self.projects.iter().position(|p| p == &path) {
                 self.index = i;
@@ -292,6 +295,38 @@ impl Home {
             25 => self.tr("Home", "Главная").into(),
             26 => self.tr("History", "История").into(),
             27 => self.tr("Folders", "Папки").into(),
+            29 if self.session.grant.is_some() => self.tr("Sharing", "Доступ").into(),
+            29 => self.tr("Sessions", "Сеансы").into(),
+            30 if self.session.starting.is_some() => self.tr("Starting…", "Запуск…").into(),
+            30 if self.session.window.is_object() => self.tr("App running", "Запущено").into(),
+            30 => self.tr("Launch app…", "Запустить…").into(),
+            31 if self.session.title.is_empty() => {
+                self.tr("Select window   ▾", "Выбрать окно   ▾").into()
+            }
+            31 => format!("{}   ▾", self.session.title),
+            32 => self.tr("Preview", "Просмотр").into(),
+            33 => self.tr("Close window", "Закрыть окно").into(),
+            34 => format!("{}   ▾", ai::NAMES[self.session.client]),
+            35 | 36 => {
+                let (name, key) = if id == 35 {
+                    (self.tr("Actions", "Действия"), "actions")
+                } else {
+                    (self.tr("Images", "Снимки"), "image")
+                };
+                format!(
+                    "{name}  ·  {}",
+                    if self.session.window[key] == true {
+                        self.tr("On", "Вкл")
+                    } else {
+                        self.tr("Off", "Выкл")
+                    }
+                )
+            }
+            37 if self.session.grant.is_some() => {
+                self.tr("Revoke access", "Отозвать доступ").into()
+            }
+            37 => self.tr("Share window", "Дать доступ").into(),
+            38 => self.tr("Disconnect", "Отключить").into(),
             28 => self.tr("Connect", "Подключение").into(),
             12 if self.queue.is_some() => self.tr("Cancel", "Отмена").into(),
             12 => if self.demo.is_some() || self.active() {
@@ -327,8 +362,10 @@ impl Home {
                 }),
             15 => if self.client == 4 {
                 self.tr("Copy command", "Копировать команду")
+            } else if self.client == 0 {
+                self.tr("Copy config", "Копировать TOML")
             } else {
-                self.tr("Copy config", "Копировать настройки")
+                self.tr("Copy config", "Копировать JSON")
             }
             .into(),
             16 => if self.saved.is_empty() {
@@ -337,7 +374,7 @@ impl Home {
                 self.tr("Save folders…", "Сохранить…")
             }
             .into(),
-            20 => self.tr("+ Add folder", "+ Папка").into(),
+            20 => self.tr("Add folder", "Добавить папку").into(),
             21 => self.tr("Disconnect…", "Отключить…").into(),
             22 => self.tr("Test MCP", "Тест MCP").into(),
             17 => self.tr("Settings", "Настройки").into(),
@@ -349,6 +386,7 @@ impl Home {
                 self.tr("Check updates", "Обновления")
             }
             .into(),
+            39 => self.tr("Diagnostics", "Диагностика").into(),
             19 => self.tr("Русский", "English").into(),
             _ => String::new(),
         }
@@ -358,6 +396,23 @@ impl Home {
     }
     fn enabled(&self, id: i32) -> bool {
         match id {
+            30 => {
+                self.session.window.is_null()
+                    && self.session.starting.is_none()
+                    && !self.file.with_file_name("window-local.json").exists()
+            }
+            33 => self.session.grant.is_none() && !self.session.title.is_empty(),
+            31 | 35 | 36 => self.session.window.is_object() && self.session.grant.is_none(),
+            34 => self.session.grant.is_none(),
+            32 => self.session.window.is_object() && self.preview.is_none() && self.mode != 4,
+            37 => {
+                self.session.window.is_object()
+                    && (self.session.grant.is_some() || !self.session.title.is_empty())
+            }
+            38 => {
+                self.session.grant.is_none()
+                    && ai::location(self.session.client).is_some_and(|p| p.is_file())
+            }
             11 => self.mode != 4,
             12 => self.queue.is_some() || (self.mode != 4 && self.demo.is_none() && !self.active()),
             13 | 14 | 20 if self.queue.is_some() => false,
@@ -382,7 +437,7 @@ impl Home {
     }
     fn refresh(&self, h: HWND) {
         unsafe {
-            for id in 10..=28 {
+            for id in 10..=39 {
                 let b = GetDlgItem(h, id);
                 ShowWindow(b, if self.visible(id) { SW_SHOWNA } else { SW_HIDE });
                 SetWindowTextW(b, wide(&self.label(id)).as_ptr());
@@ -422,6 +477,7 @@ impl Home {
     }
     fn visible(&self, id: i32) -> bool {
         match id {
+            30..=38 => self.page == 29,
             10 => self.page == 25,
             24 => self.page == 25 && self.queue.is_none(),
             12 => self.page == 25 || self.page == 27 && self.queue.is_some(),
@@ -598,6 +654,69 @@ impl Home {
                     c.rect(218, y + 23, 554, 1, LINE);
                 }
             }
+            29 => {
+                let s = &self.session;
+                c.text(
+                    218,
+                    109,
+                    593,
+                    27,
+                    WHITE,
+                    Title,
+                    self.tr("Private desktop", "Отдельный стол"),
+                );
+                c.text(
+                    218,
+                    152,
+                    772,
+                    15,
+                    MUTED,
+                    Body,
+                    &if s.window.is_object() {
+                        format!(
+                            "PID {}   /   {} #{}",
+                            s.window["ProcessId"],
+                            self.tr("Window", "Окно"),
+                            s.window["Window"]
+                        )
+                    } else {
+                        self.tr(
+                            "Choose a trusted Windows app. It runs under your account.",
+                            "Выберите доверенную программу. Она запустится от вашего имени.",
+                        )
+                        .into()
+                    },
+                );
+                c.rect(218, 244, 554, 1, LINE);
+                c.text(
+                    218,
+                    277,
+                    770,
+                    20,
+                    WHITE,
+                    Title,
+                    self.tr("Window access", "Доступ к окну"),
+                );
+                c.text(
+                    218,
+                    314,
+                    772,
+                    15,
+                    if s.grant.is_some() { a } else { MUTED },
+                    Body,
+                    if s.grant.is_some() {
+                        self.tr(
+                            "Sharing controls until you revoke access or close Studio.",
+                            "Доступ открыт до отзыва или закрытия Studio.",
+                        )
+                    } else {
+                        self.tr(
+                            "Private. Sharing allows reading controls in the selected window.",
+                            "Доступ закрыт. При подключении разрешено чтение элементов окна.",
+                        )
+                    },
+                );
+            }
             _ => {
                 let connect = self.page == 28;
                 c.text(218, 114, 770, 27, WHITE, Title, &self.label(self.page));
@@ -681,13 +800,230 @@ impl Home {
             }
         }
     }
+    fn session_action(&mut self, h: HWND, id: i32) -> Result<()> {
+        let ask = |msg: &str| unsafe {
+            MessageBoxW(
+                h,
+                wide(msg).as_ptr(),
+                wide("SideLab").as_ptr(),
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
+            ) == IDYES
+        };
+        let s = &self.session;
+        let client = s.client;
+        match id {
+            30 => {
+                let Some(path) = choose(h, "app")? else {
+                    return Ok(());
+                };
+                let (_, cmd) = route::plan(&[path.to_str().ok_or("Path")?.to_owned()])?;
+                if cmd[0] != "start" {
+                    return Err(self
+                        .tr(
+                            "Choose a Windows GUI executable.",
+                            "Нужна программа Windows с графическим интерфейсом.",
+                        )
+                        .into());
+                }
+                let question = self.tr(
+                    "Launch on a private desktop?",
+                    "Запустить на отдельном рабочем столе?",
+                );
+                let warning = self.tr(
+                    "Only run trusted software. This uses your account. Single-instance apps can redirect to your desktop.",
+                    "Запускайте только доверенные программы. Они работают от вашего имени и могут переключиться на уже открытое окно."
+                );
+                if !ask(&format!("{question}\n\n{}\n\n{warning}", path.display())) {
+                    return Ok(());
+                }
+                let exe = env::current_exe()?;
+                self.session.starting = Some(std::thread::spawn(move || {
+                    let out = Command::new(exe)
+                        .args(cmd)
+                        .creation_flags(0x08000000)
+                        .output()
+                        .map_err(|e| e.to_string())?;
+                    if !out.status.success() {
+                        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+                    }
+                    serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
+                }));
+            }
+            31 => {
+                let list = s.request("list")?;
+                let rows = list
+                    .as_array()
+                    .filter(|v| !v.is_empty())
+                    .ok_or("No visible windows")?;
+                unsafe {
+                    let mut r = RECT::default();
+                    GetWindowRect(GetDlgItem(h, id), &mut r);
+                    let menu = CreatePopupMenu();
+                    for (i, w) in rows.iter().enumerate() {
+                        let label = format!(
+                            "#{}    {}",
+                            w["Window"],
+                            w["Title"]
+                                .as_str()
+                                .unwrap_or("")
+                                .replace('&', "&&")
+                                .replace(char::is_control, " ")
+                        );
+                        AppendMenuW(
+                            menu,
+                            if s.window["Window"] == w["Window"] {
+                                MF_CHECKED
+                            } else {
+                                MF_STRING
+                            },
+                            i + 1,
+                            wide(&label).as_ptr(),
+                        );
+                    }
+                    let pick = TrackPopupMenu(
+                        menu,
+                        TPM_RETURNCMD | TPM_NONOTIFY,
+                        r.left,
+                        r.bottom,
+                        0,
+                        h,
+                        null(),
+                    );
+                    DestroyMenu(menu);
+                    if pick > 0 {
+                        self.session.select(&rows[pick as usize - 1]);
+                    }
+                }
+            }
+            32 => {
+                s.request("windows")?;
+                self.preview = Some(
+                    Command::new(env::current_exe()?)
+                        .arg("view")
+                        .args(view::arguments(&s.window, 120))
+                        .creation_flags(0x08000000)
+                        .spawn()?,
+                );
+                self.notice = self
+                    .tr(
+                        "Local preview · up to 2 min",
+                        "Локальный просмотр до 2 минут",
+                    )
+                    .into();
+            }
+            33 => {
+                if ask(&format!(
+                    "{}\n\n{}  #{}",
+                    self.tr(
+                        "Request a normal close? Unsaved work may need attention.",
+                        "Попросить окно закрыться? Проверьте несохранённые данные."
+                    ),
+                    s.title,
+                    s.window["Window"]
+                )) {
+                    self.session.reset();
+                    self.session.request("close")?;
+                    self.notice = self
+                        .tr(
+                            "Close requested. Check for dialogs in the window list.",
+                            "Запрос отправлен. Проверьте диалоги в списке окон.",
+                        )
+                        .into()
+                }
+            }
+            35 | 36 => {
+                let k = if id == 35 { "actions" } else { "image" };
+                self.session.window[k] = json!(s.window[k] != true);
+            }
+            37 if s.grant.is_some() => {
+                self.session.reset();
+                self.notice = self
+                    .tr(
+                        "Access revoked. The app is still running.",
+                        "Доступ отозван. Программа продолжает работать.",
+                    )
+                    .into();
+            }
+            37 | 38 => {
+                let enable = id == 37;
+                let location = ai::location(client);
+                let direct = ai::detected(client) && location.is_some();
+                let mut msg = if enable {
+                    let question = self.tr("Share one window?", "Открыть доступ к окну?");
+                    let read = self.tr("Read controls · On", "Чтение элементов · Вкл");
+                    let scope = self.tr(
+                        "All connections using this local registration have access until you revoke it or close Studio.",
+                        "Доступ действует до отзыва или закрытия Studio для всех подключений через эту локальную запись."
+                    );
+                    format!(
+                        "{} · {question}\n{}  #{}\n\n{read}\n{}\n{}\n\n{scope}",
+                        ai::NAMES[client],
+                        s.title,
+                        s.window["Window"],
+                        self.label(35),
+                        self.label(36)
+                    )
+                } else {
+                    format!(
+                        "{} · {}\n",
+                        ai::NAMES[client],
+                        self.tr("Remove sidelab_window?", "Удалить sidelab_window?")
+                    )
+                };
+                if direct {
+                    msg.push_str(&format!(
+                        "\n\n{}\n{}",
+                        self.tr(
+                            "Update MCP settings with backup",
+                            "Изменить настройки MCP с резервной копией"
+                        ),
+                        location.as_ref().unwrap().display()
+                    ));
+                } else {
+                    msg.push_str(self.tr(
+                        "\n\nCopy setup to clipboard?",
+                        "\n\nСкопировать настройки в буфер?",
+                    ));
+                }
+                if !ask(&msg) {
+                    return Ok(());
+                }
+                if enable {
+                    self.session.verify_selected()?;
+                }
+                if direct {
+                    ai::session_client(client, &location.unwrap(), &env::current_exe()?, enable)?;
+                    self.notice = self
+                        .tr(
+                            "Reload the client to refresh its tools.",
+                            "Обновите список инструментов в клиенте.",
+                        )
+                        .into();
+                } else {
+                    copy(h, &ai::session_fragment(client)?)?;
+                    self.notice = self
+                        .tr(
+                            "Setup copied. Add it to your client.",
+                            "Настройки скопированы. Добавьте их в клиент.",
+                        )
+                        .into();
+                }
+                if enable {
+                    self.session.share(&self.file)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
     fn action(&mut self, h: HWND, id: i32, back: bool) -> Result<()> {
         if !self.enabled(id) {
             return Ok(());
         }
         self.notice.clear();
         match id {
-            25..=28 => {
+            30..=38 => self.session_action(h, id)?,
+            25..=29 => {
                 studio::slide(h, Self::marker(self.page), Self::marker(id));
                 self.page = id;
                 if id == 26 {
@@ -700,7 +1036,7 @@ impl Home {
                 self.mode = mode;
             }
             24 => {
-                if let Some(path) = choose(h, false)? {
+                if let Some(path) = choose(h, "json")? {
                     let args = view::shared(&path, 120)?;
                     self.preview = Some(
                         Command::new(env::current_exe()?)
@@ -843,6 +1179,28 @@ impl Home {
                     return Err("Browser unavailable".into());
                 }
             },
+            39 => {
+                let report = serde_json::to_string_pretty(&diagnostics(&self.file))?;
+                let msg = format!(
+                    "{report}\n\n{}",
+                    self.tr(
+                        "Copy this report to the clipboard?",
+                        "Скопировать отчёт в буфер обмена?"
+                    )
+                );
+                if unsafe {
+                    MessageBoxW(
+                        h,
+                        wide(&msg).as_ptr(),
+                        wide(&self.label(39)).as_ptr(),
+                        MB_YESNO | MB_DEFBUTTON2 | MB_ICONINFORMATION,
+                    )
+                } == IDYES
+                {
+                    copy(h, &report)?;
+                    self.notice = self.tr("Report copied", "Отчёт скопирован").into();
+                }
+            }
             19 => {
                 fs::create_dir_all(self.file.parent().unwrap())?;
                 let lang = self.file.with_file_name("welcome-language");
@@ -864,13 +1222,26 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 let item = &*(l as *const DRAWITEMSTRUCT);
                 let id = item.CtlID as i32;
                 let active = !ptr.is_null() && (*ptr).page == id;
-                let nav = matches!(id, 11 | 17 | 25..=28);
+                let nav = matches!(id, 11 | 17 | 25..=29);
                 studio::button(
                     item,
-                    matches!(id, 12 | 16) || id == 23 && !ptr.is_null() && (*ptr).queue.is_none(),
-                    nav || matches!(id, 18 | 19),
+                    matches!(id, 12 | 16 | 37)
+                        || id == 30 && !ptr.is_null() && (*ptr).session.window.is_null()
+                        || id == 23 && !ptr.is_null() && (*ptr).queue.is_none(),
+                    nav || matches!(id, 18 | 19 | 39),
                     active,
-                    nav.then_some(id),
+                    match id {
+                        37 if !ptr.is_null() && (*ptr).session.grant.is_some() => Some(id),
+                        18 if !ptr.is_null() && !(*ptr).open_release => Some(id),
+                        30 if !ptr.is_null()
+                            && (*ptr).session.window.is_null()
+                            && (*ptr).session.starting.is_none() =>
+                        {
+                            Some(id)
+                        }
+                        15 | 20 | 22 | 32 | 39 => Some(id),
+                        _ => nav.then_some(id),
+                    },
                 );
                 1
             }
@@ -880,13 +1251,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     PostMessageW(h, WM_CLOSE, 0, 0);
                     return 0;
                 }
-                if !(10..=28).contains(&id) || !(*ptr).visible(id) {
+                if !(10..=39).contains(&id) || !(*ptr).visible(id) || !(*ptr).enabled(id) {
                     return 0;
                 }
                 SetWindowLongPtrW(h, GWLP_USERDATA, 0);
-                let res = if matches!(id, 10 | 13) && l != 0 && w >> 16 == 0 {
+                let res = if matches!(id, 10 | 13 | 34) && l != 0 && w >> 16 == 0 {
                     let home = &mut *ptr;
-                    let choices: &[&str] = if id == 13 {
+                    let choices: &[&str] = if matches!(id, 13 | 34) {
                         &ai::NAMES
                     } else if home.ru {
                         &MODES_RU
@@ -896,7 +1267,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     let mut r = RECT::default();
                     GetWindowRect(GetDlgItem(h, id), &mut r);
                     let menu = CreatePopupMenu();
-                    let selected = if id == 13 { home.client } else { home.mode };
+                    let selected = match id {
+                        13 => home.client,
+                        34 => home.session.client,
+                        _ => home.mode,
+                    };
                     for (i, name) in choices.iter().enumerate() {
                         AppendMenuW(
                             menu,
@@ -916,6 +1291,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     );
                     DestroyMenu(menu);
                     if choice <= 0 {
+                        Ok(())
+                    } else if id == 34 {
+                        home.session.client = choice as usize - 1;
+                        home.notice.clear();
                         Ok(())
                     } else if id == 13 {
                         home.select_client(choice as usize - 1);
@@ -969,6 +1348,55 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     );
                 }
                 let mut changed = false;
+                if home
+                    .session
+                    .starting
+                    .as_ref()
+                    .is_some_and(|j| j.is_finished())
+                {
+                    let result = home
+                        .session
+                        .starting
+                        .take()
+                        .unwrap()
+                        .join()
+                        .unwrap_or_else(|_| Err("Launch failed".into()));
+                    home.notice = match result {
+                        Ok(d) => match home.session.remember(&home.file, d) {
+                            Ok(()) => home
+                                .tr(
+                                    "Private. Check the window before sharing.",
+                                    "Проверьте окно перед подключением.",
+                                )
+                                .into(),
+                            Err(e) => e.to_string(),
+                        },
+                        Err(e) => e,
+                    };
+                    changed = true;
+                } else if home.session.window.is_object() && !home.session.running() {
+                    home.session.reset();
+                    home.session.window = Value::Null;
+                    home.session.title.clear();
+                    home.notice =
+                        match fs::remove_file(home.file.with_file_name("window-local.json")) {
+                            Ok(()) => home.tr("Session ended", "Сеанс завершён").into(),
+                            Err(e) => e.to_string(),
+                        };
+                    changed = true;
+                } else if home.session.grant.is_some() {
+                    if !window::present(&home.session.window).unwrap_or(false) {
+                        home.session.reset();
+                        home.session.title.clear();
+                        home.notice = home
+                            .tr(
+                                "Access revoked. Select a visible window.",
+                                "Доступ отозван. Выберите видимое окно.",
+                            )
+                            .into();
+                        changed = true;
+                    }
+                }
                 if home
                     .update
                     .as_ref()
@@ -1069,7 +1497,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 EndPaint(h, &ps);
                 0
             }
+            WM_CLOSE if !ptr.is_null() && (*ptr).session.starting.is_some() => 0,
             WM_CLOSE if !ptr.is_null() && (*ptr).queue.is_some() => {
+                (*ptr).session.grant = None;
                 let home = &mut *ptr;
                 home.closing = true;
                 let _ = home.queue.as_ref().unwrap().0.send(jobs::Control::Stop);
@@ -1088,7 +1518,18 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
     let cfg = settings(&file)?;
     crate::appearance::apply(&cfg);
     let detected = std::array::from_fn(ai::detected);
+    let client = detected.iter().position(|x| *x).unwrap_or(0);
+    let restored = if test {
+        Ok(session::Session::default())
+    } else {
+        session::Session::restore(&file, client)
+    };
+    let restore_failed = restored.is_err();
     let mut home = Box::new(Home {
+        session: restored.unwrap_or_else(|_| session::Session {
+            client,
+            ..Default::default()
+        }),
         page: 25,
         report: Value::Null,
         history: vec![],
@@ -1096,7 +1537,7 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             .iter()
             .position(|m| cfg["mode"] == *m)
             .unwrap_or(0),
-        client: detected.iter().position(|x| *x).unwrap_or(0),
+        client,
         projects: vec![],
         saved: vec![],
         index: 0,
@@ -1115,6 +1556,14 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
     });
     if !test {
         home.select_client(home.client);
+        if restore_failed {
+            home.notice = home
+                .tr(
+                    "Cannot restore session. Check work/window-local.json.",
+                    "Не удалось восстановить сеанс. Проверьте work/window-local.json.",
+                )
+                .into();
+        }
     }
     unsafe {
         use windows::Win32::System::Com::*;
@@ -1176,20 +1625,31 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             (26, 13, 185, 161, 45),
             (27, 13, 234, 161, 45),
             (28, 13, 283, 161, 45),
-            (17, 13, 332, 161, 45),
+            (29, 13, 332, 161, 45),
+            (17, 13, 381, 161, 45),
+            (30, 610, 87, 162, 44),
+            (31, 218, 180, 258, 44),
+            (32, 486, 180, 132, 44),
+            (33, 628, 180, 144, 44),
+            (34, 218, 342, 200, 44),
+            (35, 428, 342, 167, 44),
+            (36, 605, 342, 167, 44),
+            (37, 593, 402, 179, 44),
+            (38, 218, 402, 148, 44),
             (18, 9, 478, 170, 42),
+            (39, 515, 12, 148, 39),
             (19, 669, 12, 108, 39),
             (10, 218, 402, 177, 44),
             (24, 404, 402, 146, 44),
             (12, 630, 402, 142, 44),
             (13, 218, 191, 202, 44),
-            (14, 218, 256, 398, 44),
-            (20, 626, 256, 146, 44),
+            (14, 218, 256, 374, 44),
+            (20, 602, 256, 170, 44),
             (23, 466, 402, 154, 44),
-            (15, 207, 388, 191, 44),
-            (22, 406, 388, 97, 44),
-            (21, 511, 388, 119, 44),
-            (16, 638, 388, 141, 44),
+            (15, 201, 388, 206, 44),
+            (22, 413, 388, 118, 44),
+            (21, 537, 388, 115, 44),
+            (16, 658, 388, 123, 44),
         ] {
             let b = CreateWindowExW(
                 0,
@@ -1217,15 +1677,42 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             home.report = json!({"status":"running"});
             assert!(!home.enabled(12));
             home.report = Value::Null;
-            for page in [26, 27, 28, 25] {
+            for page in [26, 27, 28, 29, 25] {
                 SendMessageW(h, WM_COMMAND, page, 0);
                 assert_eq!(home.page, page as i32);
+                assert_eq!(home.visible(37), page == 29);
+                assert!(!home.enabled(37));
                 assert_eq!(home.visible(16), page == 28);
                 assert_eq!(home.visible(14), matches!(page, 27 | 28));
             }
-            for id in 10..=28 {
+            for id in 10..=39 {
                 assert!(!GetDlgItem(h, id).is_null());
             }
+            let dc = GetDC(h);
+            let language = home.ru;
+            let client = home.client;
+            let mut labels = Vec::new();
+            for ru in [false, true] {
+                home.ru = ru;
+                for id in [15, 18, 20, 22, 30, 32, 39] {
+                    let mut r = RECT::default();
+                    GetClientRect(GetDlgItem(h, id), &mut r);
+                    for i in 0..if id == 15 { 5 } else { 1 } {
+                        home.client = i;
+                        let label = home.label(id);
+                        let width =
+                            Canvas(dc).label_width(16, &label.encode_utf16().collect::<Vec<_>>());
+                        let needed = width + studio::ACTION_SPACE + 14;
+                        if needed > r.right {
+                            labels.push((label, needed, r.right));
+                        }
+                    }
+                }
+            }
+            ReleaseDC(h, dc);
+            home.ru = language;
+            home.client = client;
+            assert!(labels.is_empty(), "Clipped buttons: {labels:?}");
             assert!(!home.enabled(16));
             // Exercise client switching without reading personal settings.
             home.client = 4;

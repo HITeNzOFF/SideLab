@@ -1,16 +1,16 @@
-![SideLab 0.9.0 for Windows — Studio showing a task in progress](assets/banner.png)
+![SideLab 0.9.1 for Windows — Studio sharing one application window](assets/banner.png)
 
 # SideLab
 
 SideLab lets you follow builds, check project files and share **one application window** with an AI assistant. Launch a supported Windows app on a private desktop so the assistant can use its controls while you keep using your mouse and keyboard.
 
-**[Download for Windows x64](https://github.com/HITeNzOFF/SideLab/releases/latest/download/SideLab-Setup.exe)** · [Portable ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.0/SideLab-0.9.0-windows-x64.zip) · [Watch the demo (MP4, 32 s)](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.0/SideLab-Studio.mp4) · [Release notes and checksums](https://github.com/HITeNzOFF/SideLab/releases/tag/v0.9.0)
+**[Download for Windows x64](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SideLab-Setup.exe)** · [Portable ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SideLab-0.9.1-windows-x64.zip) · [Watch the demo (MP4, 32 s)](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SideLab-Studio.mp4) · [Release notes and checksums](https://github.com/HITeNzOFF/SideLab/releases/tag/v0.9.1)
 
-[Quick start](#quick-start) · [Studio](#studio-in-090) · [Assistant setup](#connect-an-assistant-optional) · [CLI reference](RUST.md) · [MCP guide](bridge/README.md) · [Troubleshooting](#privacy-and-troubleshooting)
+[Quick start](#quick-start) · [Share a window](#share-a-window) · [Studio](#studio-in-091) · [Assistant setup](#connect-an-assistant-optional) · [CLI reference](RUST.md) · [MCP guide](bridge/README.md) · [Troubleshooting](#privacy-and-troubleshooting)
 
 ## Quick start
 
-1. **Install.** Run `SideLab-Setup.exe`, choose English or Russian and open SideLab from Start. The installer is unsigned. Compare its SHA-256 hash with [SHA256SUMS](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.0/SHA256SUMS) before running it.
+1. **Install.** Run `SideLab-Setup.exe`, choose English or Russian and open SideLab from Start. The installer is unsigned. Compare its SHA-256 hash with [SHA256SUMS](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SHA256SUMS) before running it.
 2. **Choose a display.** Leave **Auto** selected for a second screen or a compact monitor on a single display. Choose **Window** for a resizable view.
 3. **Select Run demo on Home.** Follow 24 local checks in 15 seconds. No terminal, administrator rights, VM or AI account required.
 
@@ -19,15 +19,29 @@ SideLab lets you follow builds, check project files and share **one application 
 <details>
 <summary>Preview the demo · 13 seconds at 2.5× speed</summary>
 
-[![A local test runs from start to finish, followed by History, Connect and the Settings tabs](assets/demo.gif)](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.0/SideLab-Studio.mp4)
+[![A local test runs from start to finish, followed by History, Connect, Sessions and Settings](assets/demo.gif)](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SideLab-Studio.mp4)
 
-The [full recording](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.0/SideLab-Studio.mp4) runs at normal speed. It shows the built-in checks and interface, without a live AI session.
+The [full recording](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SideLab-Studio.mp4) runs at normal speed. It shows the built-in checks and interface, without a live AI session.
 
 </details>
 
-## Studio in 0.9.0
+## Share a window
 
-Home now shows the latest task, elapsed time and the three most recent events. When the total is known, the progress bar follows completed steps. For commands with no fixed total, follow the output count and elapsed time. SideLab disables **Run demo** while a task is active.
+**New in 0.9.1** · Use **Sessions** to let an MCP assistant inspect one Windows application while you keep using your mouse and keyboard. Window access is independent of the project folders you share through **Connect**.
+
+1. Choose **Sessions → Launch app** and select a trusted Windows GUI executable. Check its path before confirming.
+2. Select the window and choose **Preview** to see what the assistant will work with. Local preview works without granting screenshot access.
+3. Choose a client and select **Share window**. Start with **Actions** and **Images** off. The assistant can read controls and wait for changes. Enable either permission only when the task needs it.
+4. Review the settings change, then reload your client's tools. Try asking *“List the controls in the shared window and tell me which buttons are disabled.”*
+5. Select **Revoke access** or close Studio to end temporary sharing. The application can keep running. Use **Close window** to request a normal close.
+
+![Studio sharing the SideLab Settings window with Actions and Images disabled](assets/sessions.png)
+
+Studio manages one application process at a time. It runs under your Windows account and retains your file and network access. Single-instance applications can redirect to a window on your main desktop. All local connections using the same registration can access an active grant. [Review permissions and limitations](bridge/README.md#temporary-window-access).
+
+## Studio in 0.9.1
+
+Home shows the latest task, elapsed time and the three most recent events. When the total is known, the progress bar follows completed steps. For commands with no fixed total, follow the output count and elapsed time. SideLab disables **Run demo** while a task is active.
 
 ![SideLab Home with the Studio sidebar, task progress and recent events](assets/home.png)
 
@@ -36,6 +50,7 @@ Home now shows the latest task, elapsed time and the three most recent events. W
 | **Monitor** | Follow a task on a second screen or in a window. See the event log and system-wide CPU and memory usage. |
 | **History** | Review the six latest archived tasks. Press **H** in the monitor to browse saved reports. |
 | **Folders** | Check up to 16 local folders in order. Pause, resume or cancel the queue without connecting an assistant. |
+| **Sessions** | Launch an app, preview a window and control temporary access. |
 | **Connect** | Choose an MCP client, review shared folders and test the connection. |
 | **Settings** | Preview themes, select a logo color, choose a display and set limits for new commands. |
 
@@ -65,13 +80,13 @@ Choose **Window** or **Second display** to see a full layout. Below 900 × 500 p
 | Trace | A timeline of events |
 | Quiet | A focused view of the current task |
 
-Choose Titanium, Glacier, Jade, Volt, Ember, Copper, Iris or Signal for the in-app logo and accents. The executable icon stays Titanium. SideLab loads Onest and JetBrains Mono privately on Windows.
+Choose Titanium, Glacier, Jade, Volt, Ember, Copper, Iris or Signal for the in-app logo and accents. The executable icon stays Titanium. Studio uses [Phosphor icons](assets/Phosphor-MIT.txt) for navigation and common actions. SideLab loads Onest and JetBrains Mono privately on Windows.
 
 Under **Display & idle**, set the display mode, preview interval and idle timers. Task monitors close after five idle minutes by default. A monitor opened manually stays open. Under **Performance**, optional CPU and memory limits apply to new Windows command trees.
 
 ## Connect an assistant (optional)
 
-1. Open **Connect**, select a client and choose a project folder. Use **+ Add folder** to share up to 16 folders.
+1. Open **Connect**, select a client and choose a project folder. Use **Add folder** to share up to 16 folders.
 2. Select **Test MCP** to check the local server and the project list. This works before connecting.
 3. Select **Connect** and review the folders and settings file. Reload the client, then ask it to **“Use SideLab to check `project` and summarize any failures.”** This last step confirms the client can reach SideLab.
 
@@ -86,7 +101,7 @@ Under **Display & idle**, set the display mode, preview interval and idle timers
 
 Open your client once to create its settings folder. If **Connect** stays disabled, use **Copy config**. Finding a folder does not confirm that the client has loaded the server. SideLab backs up existing settings in the same folder. It leaves custom entries and connections from other copies alone.
 
-Use the folder menu to replace or remove a folder, then select **Save folders**. Aliases follow the list order (`project`, `project2`, …), so review them after removing a folder. **Disconnect** removes the entire managed connection. Reload your client after changes. For custom paths, comments in JSON, logs and window permissions, see the [MCP guide](bridge/README.md).
+Use the folder menu to replace or remove a folder, then select **Save folders**. Aliases follow the list order (`project`, `project2`, …), so review them after removing a folder. **Disconnect** in **Connect** removes the managed project connection. Use **Sessions** to disconnect window access separately. Reload your client after changes. For custom paths, comments in JSON, logs and window permissions, see the [MCP guide](bridge/README.md).
 
 ## What can I do next?
 
@@ -100,9 +115,11 @@ Use the folder menu to replace or remove a folder, then select **Save folders**.
 
 **Do I need an AI account?** No. The monitor, demo and command-line tools work independently. An assistant may send tool results to its model provider.
 
+**How do I report a problem?** Select **Diagnostics** or run `SideLab.exe doctor` to review the version, display count, settings status and resource limits. The report excludes paths, window titles and task contents. Copy it if useful. Include the action, expected result and what happened. Leave out personal paths, logs and client settings.
+
 **Where are my settings?** The installer uses `%LOCALAPPDATA%\Programs\SideLab`. Settings, history and project definitions live in the adjacent `work` folder. Portable installations use their own folder. Each copy has its own monitor. If the Start menu name is taken, look for **SideLab (installed)**.
 
-**How do I update or remove SideLab?** Select **Check updates** to contact GitHub. Close the home window, viewer, tray and active SideLab MCP sessions before running the new installer or uninstalling from Windows Settings → Apps. Uninstall keeps `work`, client entries and backups. To disconnect, use **Disconnect** before uninstalling or remove the `sidelab` entry in your client. Protect backups like the original settings.
+**How do I update or remove SideLab?** Select **Check updates** to contact GitHub. Close the home window, viewer, tray and active SideLab MCP sessions before running the new installer or uninstalling from Windows Settings → Apps. Uninstall keeps `work`, client entries and backups. To disconnect, use **Disconnect** before uninstalling or remove the `sidelab` and optional `sidelab_window` entries in your client. Protect backups like the original settings.
 
 ## Command-line guide
 

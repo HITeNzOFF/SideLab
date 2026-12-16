@@ -7,6 +7,8 @@ Use SideLab.exe with the arguments below. Paths to checked files, programs and d
 | plan [--live] TARGET [ARGS], auto [--live] TARGET [ARGS] | Preview or execute routing. Use absolute paths. |
 | window CONFIG | Read a JSON request on stdin for a previously shared private window |
 | welcome | Open Studio with task history, local checks and assistant setup |
+| doctor | Print local settings status, version, architecture, display count, limits and session flags. The report excludes paths, titles, client configuration and task content. |
+| session-mcp ID | Studio-managed stdio endpoint for [temporary window access](bridge/README.md#temporary-window-access). Use the generated registration. |
 | appearance [THEME LOGO] | Show preferences or save both, e.g. `appearance Studio Titanium`. See [themes and colors](README.md#choose-a-theme-and-logo-color). |
 | tray, settings, mode [Auto/Second/Window/Compact/Headless] | Display preferences in work/display.json |
 | limits [CPU_PERCENT MEMORY_MIB] | Show or save limits for new Windows commands |

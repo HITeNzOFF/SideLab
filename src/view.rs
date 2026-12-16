@@ -657,6 +657,57 @@ pub(crate) struct Canvas(pub HDC);
 fn rgb(c: u32) -> u32 {
     c.swap_bytes() >> 8
 }
+fn font(size: i32, style: Style) -> HFONT {
+    unsafe {
+        let name = if crate::appearance::fonts() {
+            match style {
+                Style::Time => "JetBrains Mono",
+                Style::Title => "Onest SemiBold",
+                Style::Editorial => "Georgia",
+                _ => "Onest",
+            }
+        } else {
+            match style {
+                Style::Time => "Consolas",
+                Style::Title => "Segoe UI Semibold",
+                _ => "Segoe UI",
+            }
+        };
+        CreateFontW(
+            -size,
+            0,
+            0,
+            0,
+            if matches!(style, Style::Title) && !crate::appearance::fonts() {
+                600
+            } else {
+                400
+            },
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            5,
+            0,
+            tray::wide(name).as_ptr(),
+        )
+    }
+}
+impl Canvas {
+    pub fn label_width(&self, size: i32, label: &[u16]) -> i32 {
+        unsafe {
+            let font = font(size, Style::Body);
+            let old = SelectObject(self.0, font);
+            let mut extent = SIZE::default();
+            GetTextExtentPoint32W(self.0, label.as_ptr(), label.len() as i32, &mut extent);
+            SelectObject(self.0, old);
+            DeleteObject(font);
+            extent.cx
+        }
+    }
+}
 impl Surface for Canvas {
     fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
         unsafe {
@@ -695,40 +746,7 @@ impl Surface for Canvas {
         }
         unsafe {
             let dc = self.0;
-            let name = if crate::appearance::fonts() {
-                match style {
-                    Style::Time => "JetBrains Mono",
-                    Style::Title => "Onest SemiBold",
-                    Style::Editorial => "Georgia",
-                    _ => "Onest",
-                }
-            } else {
-                match style {
-                    Style::Time => "Consolas",
-                    Style::Title => "Segoe UI Semibold",
-                    _ => "Segoe UI",
-                }
-            };
-            let font = CreateFontW(
-                -size,
-                0,
-                0,
-                0,
-                if matches!(style, Style::Title) && !crate::appearance::fonts() {
-                    600
-                } else {
-                    400
-                },
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                5,
-                0,
-                tray::wide(name).as_ptr(),
-            );
+            let font = font(size, style);
             let old = SelectObject(dc, font);
             SetTextColor(dc, rgb(color));
             let mut area = RECT {

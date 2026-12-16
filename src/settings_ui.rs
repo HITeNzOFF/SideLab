@@ -34,7 +34,7 @@ fn paint(c: &mut view::Canvas) {
     use dashboard::{Style::*, Surface};
     use studio::*;
     c.rect(0, 0, 576, 530, PANEL);
-    glyph(c, 17, 26, 22, INK);
+    nav_icon(c, 17, 26, 22, INK, PANEL);
     c.text(60, 33, 480, 22, INK, Title, "Settings");
     c.rect(0, 118, 576, 1, LINE);
     c.rect(

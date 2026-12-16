@@ -18,6 +18,20 @@ JSON files must use standard JSON and will be reformatted. Close other settings 
 
 For a manual connection, remove the SideLab server from the client and reload it to disconnect. Avoid restoring an entire backup over subsequent edits.
 
+## Temporary window access
+
+Starting with SideLab 0.9.1, Studio manages one application process at a time.
+
+1. In **Sessions**, choose **Launch app** and select a trusted Windows GUI executable. Confirm the full path. The app runs on a separate input desktop under your Windows account with your normal file and network access. Single-instance apps can redirect to an existing instance. SideLab never retries a failed launch on the main desktop.
+2. Select a named window and use **Preview** to check it. Local preview lasts up to two minutes and is disabled in Headless mode. If a dialog appears, open the window list again. Windows owned by another process are excluded.
+3. Choose a client. **Share window** grants control discovery and waiting. Enable **Images** for screenshots or **Actions** for supported interactions only when needed. These tools can expose application data or change files through the app.
+4. Review the confirmation. Studio uses a separate `sidelab_window` server. It backs up supported client settings before editing them. For manual setup, merge the copied entry or use the copied Claude Code command. Reload the client to refresh cached tools.
+5. **Revoke access** stops new requests and interrupts outstanding waits. Already dispatched actions may finish. Revoke before changing windows or permissions. **Disconnect** removes the managed server entry. Remove manual entries in the client.
+
+Closing Studio revokes temporary access. The app can remain running. Reopen Studio to recover the process with sharing off. Use **Close window** to request a normal close and check for save dialogs. SideLab never force-closes the app. A local recovery record contains process and window identifiers. It contains no title or image.
+
+The registration selects a local channel. All processes using the same registration can use an active grant. It cannot authenticate individual chats or protect against other programs running as your Windows user. Keep project connections separate. Existing project-only servers retain their previous definitions until the client reloads them.
+
 ## Manual setup
 
 Run from the extracted directory. Choose a new configuration file outside the repository.
@@ -36,7 +50,7 @@ Connect prints a configuration fragment. Merge it into the client's TOML or JSON
 
 Use `{"brief":true}` alongside a project or log alias to omit details even when enabled. With multiple projects, `check_projects` accepts `{"projects":["project","project2"]}`. It validates the list before starting, checks 1–16 distinct aliases in order and returns counts by alias under one timeout. Inspect each status. Completed checks can update their caches before a later timeout. Windows records project totals in local history when the monitor is free. File names, aliases and log samples stay out of that record.
 
-To share a private desktop window, save the JSON from start to session.json and use `SideLab.exe share targets.json HWND < session.json` in cmd.exe with the numeric handle from that session. This replaces the desktop entry after validation. Controls are readable. Add --actions or --image only with explicit permission. Restart the MCP server to reload changes. Remove desktop and reload to revoke the session. No command execution or regular desktop control is offered over MCP.
+To share a private desktop window, save the JSON from start to session.json and use `SideLab.exe share targets.json HWND < session.json` in cmd.exe with the numeric handle from that session. This replaces the desktop entry after validation. Controls are readable. Add --actions or --image only with explicit permission. Manual grants persist independently of Studio. Remove the desktop entry to revoke a manual grant and reconnect. If the file changes or disappears, the old server exits before handling its next tool request. A request already in progress may finish. No command execution or regular desktop control is offered over MCP.
 
 ## Compact window requests
 

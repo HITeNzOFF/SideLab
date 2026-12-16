@@ -8,6 +8,7 @@ mod limits;
 mod mcp;
 mod route;
 mod scan;
+mod session;
 mod settings_ui;
 mod setup;
 mod studio;
@@ -77,6 +78,29 @@ fn persist(path: &Path, d: &Value) -> Result<()> {
     tmp.persist(path)?;
     Ok(())
 }
+fn diagnostics(file: &Path) -> Value {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CMONITORS};
+    let cfg = settings(file).unwrap_or_default();
+    json!({
+        "version":env!("CARGO_PKG_VERSION"),"arch":env::consts::ARCH,
+        "displays":unsafe{GetSystemMetrics(SM_CMONITORS)},
+        "mode":cfg["mode"],"cpuPercent":cfg["cpuPercent"],"memoryMiB":cfg["memoryMiB"],
+        "settings":if cfg.is_null(){"invalid"}else if file.exists(){"saved"}else{"default"},
+        "windowShared":file.with_file_name("window-grant.json").is_file(),
+        "vmRootOverride":file.with_file_name("vm-root.txt").is_file()
+    })
+}
+#[test]
+fn diagnostics_omit_private_data() -> Result<()> {
+    let t = tempfile::tempdir()?;
+    let file = t.path().join("private-name.json");
+    fs::write(&file, r#"{"mode":"secret-value"}"#)?;
+    let report = diagnostics(&file);
+    assert_eq!(report["settings"], "invalid");
+    assert!(!report.to_string().contains("secret-value"));
+    assert!(!report.to_string().contains("private-name"));
+    Ok(())
+}
 fn main() -> Result<()> {
     let mut args = env::args().skip(1).collect::<Vec<_>>();
     let mut live = false;
@@ -112,7 +136,7 @@ fn main() -> Result<()> {
         }
         Ok(dir)
     };
-    let usage = "Use welcome | plan TARGET [ARGS] | auto [--live] TARGET [ARGS] | queue DIR [DIR...] | demo [SECONDS] | limits [CPU_PERCENT MEMORY_MIB] | watch LABEL EXE [ARG...] | history [--brief] | report [--brief] | live CONFIG [SECONDS] | view dashboard [--auto-close] | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | appearance [THEME LOGO] | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|claude-code|cursor|vscode|gemini] | mcp CONFIG";
+    let usage = "Use welcome | doctor | plan TARGET [ARGS] | auto [--live] TARGET [ARGS] | queue DIR [DIR...] | demo [SECONDS] | limits [CPU_PERCENT MEMORY_MIB] | watch LABEL EXE [ARG...] | history [--brief] | report [--brief] | live CONFIG [SECONDS] | view dashboard [--auto-close] | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | appearance [THEME LOGO] | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|claude-code|cursor|vscode|gemini] | mcp CONFIG";
     match args.first().map(String::as_str) {
         Some("live" | "live-check") if (2..=3).contains(&args.len()) => {
             let view_args = view::shared(
@@ -285,7 +309,8 @@ fn main() -> Result<()> {
             window::worker(&serde_json::from_reader(std::io::stdin().lock())?)?
         ),
         Some("init" | "compare" | "connect" | "share") => setup::run(&args)?,
-        Some("mcp") if args.len() == 2 => mcp::serve(read(Path::new(&args[1]))?)?,
+        Some("mcp") if args.len() == 2 => mcp::serve(Some(Path::new(&args[1])), 0)?,
+        Some("session-mcp") if args.len() == 2 => mcp::serve(None, args[1].parse()?)?,
         Some("appearance") if matches!(args.len(), 1 | 3) => {
             let mut cfg = settings(&file)?;
             if args.len() == 3 {
@@ -315,6 +340,7 @@ fn main() -> Result<()> {
         }
         Some("settings" | "settings-check") => settings_ui::run(file, args[0] == "settings-check")?,
         Some("tray") => tray::run(file)?,
+        Some("doctor") if args.len() == 1 => println!("{}", diagnostics(&file)),
         Some("welcome-check") => welcome::run(file, true)?,
         Some("welcome") | None => welcome::run(file, false)?,
         _ => return Err(usage.into()),

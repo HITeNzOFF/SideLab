@@ -24,6 +24,139 @@ fn cli(a: &[&str], input: &str, ok: bool) -> String {
     );
     String::from_utf8(o.stdout).unwrap()
 }
+fn live_access(dir: &std::path::Path, desktop: &Value) {
+    use std::io::{BufRead, BufReader};
+    let exe = dir.join("SideLab.exe");
+    fs::copy(EXE, &exe).unwrap();
+    let work = dir.join("work");
+    fs::create_dir(&work).unwrap();
+    let path = work.join("window-grant.json");
+    let mut child = Command::new(exe)
+        .args(["session-mcp", "0"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut input = child.stdin.take().unwrap();
+    let send = |i: &mut std::process::ChildStdin, method: &str, params: Value| {
+        writeln!(
+            i,
+            "{}",
+            json!({"jsonrpc":"2.0","id":1,"method":method,"params":params})
+        )
+        .unwrap();
+    };
+    let mut receive = || {
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        serde_json::from_str::<Value>(&line).unwrap()["result"].take()
+    };
+    let list = |i: &mut std::process::ChildStdin| send(i, "tools/list", json!({}));
+    send(&mut input, "initialize", json!({}));
+    assert!(receive()["serverInfo"].is_object());
+    list(&mut input);
+    assert_eq!(receive()["tools"], json!([]));
+    let mut d = desktop.clone();
+    d["owner"] = desktop["ProcessId"].clone();
+    d["ownerStart"] = desktop["started"].clone();
+    d["client"] = json!(1);
+    d["grant"] = json!("first");
+    fs::write(&path, d.to_string()).unwrap();
+    list(&mut input);
+    assert_eq!(receive()["tools"], json!([]));
+    d["client"] = json!(0);
+    d["ownerStart"] = json!(1);
+    fs::write(&path, d.to_string()).unwrap();
+    list(&mut input);
+    assert_eq!(receive()["tools"], json!([]));
+    d["ownerStart"] = desktop["started"].clone();
+    d["Window"] = json!(1);
+    fs::write(&path, d.to_string()).unwrap();
+    list(&mut input);
+    assert_eq!(receive()["tools"], json!([]));
+    d["Window"] = desktop["Window"].clone();
+    fs::write(&path, d.to_string()).unwrap();
+    list(&mut input);
+    let allowed = receive();
+    let tools = allowed["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 2);
+    assert!(
+        tools
+            .iter()
+            .all(|t| t["name"].as_str().unwrap().starts_with("window_"))
+    );
+    for name in ["window_image", "list_targets", "window_controls"] {
+        send(
+            &mut input,
+            "tools/call",
+            json!({"name":name,"arguments":{}}),
+        );
+        assert_eq!(receive()["isError"] == true, name != "window_controls");
+    }
+    send(
+        &mut input,
+        "tools/call",
+        json!({"name":"window_wait","arguments":{"name":"never appears","seconds":8}}),
+    );
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    fs::remove_file(&path).unwrap();
+    let start = std::time::Instant::now();
+    assert_eq!(receive()["isError"], true);
+    assert!(start.elapsed().as_secs() < 4);
+    send(
+        &mut input,
+        "tools/call",
+        json!({"name":"window_controls","arguments":{}}),
+    );
+    assert_eq!(receive()["isError"], true);
+    list(&mut input);
+    assert_eq!(receive()["tools"], json!([]));
+    drop(input);
+    assert!(child.wait().unwrap().success());
+}
+#[test]
+fn manual_mcp_requires_reconnect_after_change() {
+    use std::io::{BufRead, BufReader};
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("manual.json");
+    for remove in [false, true] {
+        fs::write(&path, "{}").unwrap();
+        let mut server = Command::new(EXE)
+            .arg("mcp")
+            .arg(&path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut input = server.stdin.take().unwrap();
+        let mut output = BufReader::new(server.stdout.take().unwrap());
+        writeln!(
+            input,
+            "{}",
+            json!({"jsonrpc":"2.0","id":0,"method":"initialize"})
+        )
+        .unwrap();
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        assert!(line.contains("serverInfo"));
+        if remove {
+            fs::remove_file(&path).unwrap()
+        } else {
+            fs::write(&path, r#"{"details":true}"#).unwrap()
+        }
+        writeln!(
+            input,
+            "{}",
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})
+        )
+        .unwrap();
+        drop(input);
+        assert_eq!(output.read_line(&mut line).unwrap(), 0);
+        assert!(!server.wait().unwrap().success());
+    }
+}
 #[test]
 fn config_and_mcp() {
     let tmp = tempfile::tempdir().unwrap();
@@ -59,6 +192,8 @@ fn config_and_mcp() {
 }
 #[test]
 fn ui() {
+    let report: Value = serde_json::from_str(&cli(&["doctor"], "", true)).unwrap();
+    assert_eq!(report["version"], env!("CARGO_PKG_VERSION"));
     cli(&["settings-check"], "", true);
     cli(&["welcome-check"], "", true);
     cli(&["view-check", "dashboard"], "", true);
@@ -201,6 +336,7 @@ fn isolated_window() {
     cli(&["window", cfg], r#"{"action":"windows"}"#, true);
     let saved: Value = serde_json::from_slice(&fs::read(cfg).unwrap()).unwrap();
     assert_eq!(saved["desktop"]["actions"], false);
+    live_access(tmp.path(), &saved["desktop"]);
     cli(&["live-check", cfg, "3"], "", false);
     d["actions"] = json!(true);
     d["image"] = json!(true);

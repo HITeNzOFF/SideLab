@@ -145,6 +145,48 @@ pub fn host(args: &[String]) -> Result<Value> {
     }
     operate(h, pid, &q)
 }
+pub fn created(pid: u32) -> Result<u64> {
+    unsafe {
+        let proc = OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            false,
+            pid,
+        )?;
+        let mut created = FILETIME::default();
+        let times = GetProcessTimes(
+            proc,
+            &mut created,
+            &mut FILETIME::default(),
+            &mut FILETIME::default(),
+            &mut FILETIME::default(),
+        );
+        let running = WaitForSingleObject(proc, 0) == WAIT_TIMEOUT;
+        CloseHandle(proc)?;
+        times?;
+        if !running {
+            return Err("Process exited".into());
+        }
+        let start = (created.dwHighDateTime as u64) << 32 | created.dwLowDateTime as u64;
+        Ok(start)
+    }
+}
+// A Studio HWND check on the input desktop cannot see the private desktop.
+pub fn present(d: &Value) -> Result<bool> {
+    let name = d["Desktop"].as_str().ok_or("Desktop")?;
+    let hwnd = HWND(d["Window"].as_u64().ok_or("Window")? as *mut _);
+    let mut list = Vec::<HWND>::new();
+    unsafe {
+        let desk = OpenDesktopW(&HSTRING::from(name), DESKTOP_CONTROL_FLAGS(0), false, 0xC3)?;
+        let result = EnumDesktopWindows(
+            Some(desk),
+            Some(collect),
+            LPARAM(&mut list as *mut _ as isize),
+        );
+        CloseDesktop(desk)?;
+        result?;
+    }
+    Ok(list.contains(&hwnd))
+}
 pub fn worker(q: &Value) -> Result<Value> {
     let d = &q["desktop"];
     let desktop = d["Desktop"].as_str().ok_or("Desktop")?;
@@ -162,19 +204,13 @@ pub fn worker(q: &Value) -> Result<Value> {
             0xC3,
         )?;
         SetThreadDesktop(desk)?;
-        let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)?;
-        let mut created = FILETIME::default();
-        GetProcessTimes(
-            proc,
-            &mut created,
-            &mut FILETIME::default(),
-            &mut FILETIME::default(),
-            &mut FILETIME::default(),
-        )?;
-        let start = (created.dwHighDateTime as u64) << 32 | created.dwLowDateTime as u64;
+        let start = created(pid)?;
         if Some(start) != d["started"].as_u64() {
             return Err("Session expired".into());
         }
+    }
+    if q["action"] == "list" {
+        return host(&[pid.to_string()]);
     }
     if q["action"] == "windows" {
         confirm(h, pid)?;
@@ -430,6 +466,7 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
                     return Err("Item changed".into());
                 }
                 if !choice.CurrentIsSelected()?.as_bool() {
+                    crate::session::check(d)?;
                     choice.Select()?
                 }
                 confirm(h, pid)?;
@@ -448,6 +485,7 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
                     return Err("Invalid value".into());
                 }
                 let field = value.unwrap();
+                crate::session::check(d)?;
                 field.SetValue(&windows::core::BSTR::from(s))?;
                 confirm(h, pid)?;
                 return Ok(
@@ -458,6 +496,7 @@ fn operate(h: HWND, pid: u32, q: &Value) -> Result<Value> {
             {
                 return Err("Unsupported action".into());
             }
+            crate::session::check(d)?;
             if SendMessageTimeoutW(
                 handle,
                 0xf5,

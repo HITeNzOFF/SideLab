@@ -40,19 +40,22 @@ pub fn detected(id: usize) -> bool {
     location(id).is_some_and(|p| p.parent().is_some_and(Path::is_dir))
 }
 pub fn fragment(id: usize, exe: &Path, path: &Path) -> Result<String> {
-    let server = json!({"command":exe,"args":["mcp",path]});
+    registration(id, exe, "sidelab", "mcp", path)
+}
+fn registration(id: usize, exe: &Path, name: &str, cmd: &str, path: &Path) -> Result<String> {
+    let server = json!({"command":exe,"args":[cmd,path]});
     let key = if id == 3 { "servers" } else { "mcpServers" };
     Ok(match id {
         0 => format!(
-            "[mcp_servers.sidelab]\ncommand = {}\nargs = {}\n",
+            "[mcp_servers.{name}]\ncommand = {}\nargs = {}\n",
             server["command"], server["args"]
         ),
         4 => format!(
-            "claude mcp add --scope user --transport stdio sidelab -- '{}' mcp '{}'",
+            "claude mcp add --scope user --transport stdio {name} -- '{}' {cmd} '{}'",
             exe.to_string_lossy().replace('\'', "''"),
             path.to_string_lossy().replace('\'', "''")
         ),
-        _ => serde_json::to_string_pretty(&json!({(key):{"sidelab":server}}))?,
+        _ => serde_json::to_string_pretty(&json!({(key):{(name):server}}))?,
     })
 }
 pub fn target(dir: &Path, projects: &[PathBuf]) -> Result<PathBuf> {
@@ -109,10 +112,20 @@ fn key(id: usize) -> &'static str {
 }
 const CUSTOM: &str = "Custom or external SideLab entry. Manage it in the client.";
 fn managed(id: usize, text: &str, exe: &Path) -> Result<Option<PathBuf>> {
+    let Some(path) = entry(id, text, exe, "sidelab", "mcp")? else {
+        return Ok(None);
+    };
+    let dir = exe.parent().ok_or(CUSTOM)?.join("work/projects");
+    if path.parent() != Some(dir.as_path()) {
+        return Err(CUSTOM.into());
+    }
+    Ok(Some(path))
+}
+fn entry(id: usize, text: &str, exe: &Path, name: &str, cmd: &str) -> Result<Option<PathBuf>> {
     let text = text.trim_start_matches('\u{feff}');
     let path = if id == 0 {
         let doc = toml_edit::Document::parse(text).map_err(|_| "Invalid TOML")?;
-        let Some(item) = doc.get("mcp_servers").and_then(|v| v.get("sidelab")) else {
+        let Some(item) = doc.get("mcp_servers").and_then(|v| v.get(name)) else {
             return Ok(None);
         };
         let table = item.as_table().ok_or(CUSTOM)?;
@@ -120,7 +133,7 @@ fn managed(id: usize, text: &str, exe: &Path) -> Result<Option<PathBuf>> {
         if table.len() != 2
             || table.get("command").and_then(|v| v.as_str()) != exe.to_str()
             || args.len() != 2
-            || args.get(0).and_then(|v| v.as_str()) != Some("mcp")
+            || args.get(0).and_then(|v| v.as_str()) != Some(cmd)
         {
             return Err(CUSTOM.into());
         }
@@ -128,19 +141,15 @@ fn managed(id: usize, text: &str, exe: &Path) -> Result<Option<PathBuf>> {
     } else {
         let cfg: Value = serde_json::from_str(text)
             .map_err(|_| "Expected plain JSON. Use Copy config for JSON with comments.")?;
-        let Some(entry) = cfg[key(id)].get("sidelab") else {
+        let Some(entry) = cfg[key(id)].get(name) else {
             return Ok(None);
         };
         let p = entry["args"][1].as_str().ok_or(CUSTOM)?;
-        if *entry != json!({"command":exe,"args":["mcp",p]}) {
+        if *entry != json!({"command":exe,"args":[cmd,p]}) {
             return Err(CUSTOM.into());
         }
         PathBuf::from(p)
     };
-    let dir = exe.parent().ok_or(CUSTOM)?.join("work/projects");
-    if path.parent() != Some(dir.as_path()) {
-        return Err(CUSTOM.into());
-    }
     Ok(Some(path))
 }
 fn folders(path: &Path) -> Result<Vec<PathBuf>> {
@@ -172,7 +181,7 @@ pub fn configured(id: usize) -> Result<Vec<PathBuf>> {
     }
     Ok(vec![])
 }
-fn edit(id: usize, text: &str, part: Option<&str>) -> Result<String> {
+fn edit(id: usize, text: &str, part: Option<&str>, name: &str) -> Result<String> {
     if id == 0 {
         let mut doc = text
             .parse::<toml_edit::DocumentMut>()
@@ -183,16 +192,16 @@ fn edit(id: usize, text: &str, part: Option<&str>) -> Result<String> {
                 return Ok(format!("{text}\n{fragment}"));
             }
             let table = doc["mcp_servers"].as_table_mut().ok_or(CUSTOM)?;
-            if let Some(prev) = table.get_mut("sidelab") {
-                prev["args"] = new["mcp_servers"]["sidelab"]["args"].clone();
+            if let Some(prev) = table.get_mut(name) {
+                prev["args"] = new["mcp_servers"][name]["args"].clone();
             } else {
-                table.insert("sidelab", new["mcp_servers"]["sidelab"].clone());
+                table.insert(name, new["mcp_servers"][name].clone());
             }
         } else {
             doc["mcp_servers"]
                 .as_table_mut()
                 .ok_or(CUSTOM)?
-                .remove("sidelab");
+                .remove(name);
         }
         let updated = doc.to_string();
         toml_edit::Document::parse(&updated)?;
@@ -207,11 +216,11 @@ fn edit(id: usize, text: &str, part: Option<&str>) -> Result<String> {
         .ok_or("Expected a server map.")?;
     if let Some(fragment) = part {
         servers.insert(
-            "sidelab".into(),
-            serde_json::from_str::<Value>(fragment)?[key(id)]["sidelab"].clone(),
+            name.into(),
+            serde_json::from_str::<Value>(fragment)?[key(id)][name].clone(),
         );
     } else {
-        servers.remove("sidelab");
+        servers.remove(name);
     }
     Ok(serde_json::to_string_pretty(&cfg)?)
 }
@@ -224,6 +233,73 @@ fn update(
     previous: &[PathBuf],
     target: Option<&Path>,
     exe: &Path,
+) -> Result<()> {
+    change(id, path, |original| {
+        let current = managed(id, &original, exe)?;
+        let old = current
+            .as_deref()
+            .map(folders)
+            .transpose()?
+            .unwrap_or_default();
+        if old != previous || (old.is_empty() && target.is_none()) {
+            return Err("Settings changed. Select the client again.".into());
+        }
+        let part = target.map(|p| fragment(id, exe, p)).transpose()?;
+        let updated = edit(
+            id,
+            original.trim_start_matches('\u{feff}'),
+            part.as_deref(),
+            "sidelab",
+        )?;
+        if managed(id, &updated, exe)?.as_deref() != target {
+            return Err("Could not verify settings".into());
+        }
+        if current.as_deref() == target {
+            return Ok(None);
+        }
+        Ok(Some(updated))
+    })
+}
+pub fn session_fragment(id: usize) -> Result<String> {
+    registration(
+        id,
+        &env::current_exe()?,
+        "sidelab_window",
+        "session-mcp",
+        Path::new(&id.to_string()),
+    )
+}
+pub fn session_client(id: usize, path: &Path, exe: &Path, enable: bool) -> Result<()> {
+    let name = "sidelab_window";
+    let cmd = "session-mcp";
+    let arg = PathBuf::from(id.to_string());
+    change(id, path, |original| {
+        let old = entry(id, original, exe, name, cmd)?;
+        if old.as_ref().is_some_and(|p| p != &arg) {
+            return Err(CUSTOM.into());
+        }
+        if old.is_some() == enable {
+            return Ok(None);
+        }
+        let part = enable
+            .then(|| registration(id, exe, name, cmd, &arg))
+            .transpose()?;
+        let updated = edit(
+            id,
+            original.trim_start_matches('\u{feff}'),
+            part.as_deref(),
+            name,
+        )?;
+        if entry(id, &updated, exe, name, cmd)? != enable.then_some(arg) {
+            return Err("Could not verify settings".into());
+        }
+        Ok(Some(updated))
+    })
+}
+fn change(
+    id: usize,
+    path: &Path,
+    apply: impl FnOnce(&str) -> Result<Option<String>>,
 ) -> Result<()> {
     use std::io::Read;
     use std::os::windows::fs::OpenOptionsExt;
@@ -249,23 +325,9 @@ fn update(
     } else if id != 0 {
         original = "{}".into();
     }
-    let current = managed(id, &original, exe)?;
-    let old = current
-        .as_deref()
-        .map(folders)
-        .transpose()?
-        .unwrap_or_default();
-    if old != previous || (old.is_empty() && target.is_none()) {
-        return Err("Settings changed. Select the client again.".into());
-    }
-    let part = target.map(|p| fragment(id, exe, p)).transpose()?;
-    let updated = edit(id, original.trim_start_matches('\u{feff}'), part.as_deref())?;
-    if managed(id, &updated, exe)?.as_deref() != target {
-        return Err("Could not verify settings".into());
-    }
-    if current.as_deref() == target {
+    let Some(updated) = apply(&original)? else {
         return Ok(());
-    }
+    };
     let mut f = tempfile::NamedTempFile::new_in(dir)?;
     f.write_all(updated.as_bytes())?;
     f.as_file().sync_all()?;
@@ -361,6 +423,14 @@ fn existing_servers_survive() -> Result<()> {
         drop(writer);
         update(id, &file, &one, Some(&next), &exe)?;
         assert_eq!(folders(&managed(id, &load(&file)?, &exe)?.unwrap())?, two);
+        session_client(id, &file, &exe, true)?;
+        let shared = load(&file)?;
+        assert!(shared.contains("session-mcp") && shared.contains("previous"));
+        session_client(id, &file, &exe, true)?;
+        assert!(session_client(id, &file, &dir.join("other.exe"), false).is_err());
+        assert_eq!(shared, load(&file)?);
+        session_client(id, &file, &exe, false)?;
+        assert_eq!(managed(id, &load(&file)?, &exe)?, Some(next.clone()));
         update(id, &file, &two, None, &exe)?;
         let final_text = load(&file)?;
         assert!(final_text.contains("keep") && !final_text.contains("sidelab"));
@@ -375,7 +445,7 @@ fn existing_servers_survive() -> Result<()> {
             .flatten()
             .filter(|e| e.path().extension().is_some_and(|x| x == "bak"))
             .count(),
-        15
+        5 * 5 // Five clients, three folder changes and two window registration changes each.
     );
     Ok(())
 }
