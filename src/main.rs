@@ -86,7 +86,7 @@ fn diagnostics(file: &Path) -> Value {
         "displays":unsafe{GetSystemMetrics(SM_CMONITORS)},
         "mode":cfg["mode"],"cpuPercent":cfg["cpuPercent"],"memoryMiB":cfg["memoryMiB"],
         "settings":if cfg.is_null(){"invalid"}else if file.exists(){"saved"}else{"default"},
-        "windowShared":file.with_file_name("window-grant.json").is_file(),
+        "windowShared":session::shared(file),
         "vmRootOverride":file.with_file_name("vm-root.txt").is_file()
     })
 }
@@ -95,7 +95,9 @@ fn diagnostics_omit_private_data() -> Result<()> {
     let t = tempfile::tempdir()?;
     let file = t.path().join("private-name.json");
     fs::write(&file, r#"{"mode":"secret-value"}"#)?;
+    fs::write(t.path().join("window-grant.json"), "{}")?;
     let report = diagnostics(&file);
+    assert_eq!(report["windowShared"], false);
     assert_eq!(report["settings"], "invalid");
     assert!(!report.to_string().contains("secret-value"));
     assert!(!report.to_string().contains("private-name"));
@@ -138,6 +140,10 @@ fn main() -> Result<()> {
     };
     let usage = "Use welcome | doctor | plan TARGET [ARGS] | auto [--live] TARGET [ARGS] | queue DIR [DIR...] | demo [SECONDS] | limits [CPU_PERCENT MEMORY_MIB] | watch LABEL EXE [ARG...] | history [--brief] | report [--brief] | live CONFIG [SECONDS] | view dashboard [--auto-close] | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | appearance [THEME LOGO] | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|claude-code|cursor|vscode|gemini] | mcp CONFIG";
     match args.first().map(String::as_str) {
+        Some("--version" | "-V") if args.len() == 1 => {
+            println!("SideLab {}", env!("CARGO_PKG_VERSION"))
+        }
+        Some("--help" | "-h") if args.len() == 1 => println!("{usage}"),
         Some("live" | "live-check") if (2..=3).contains(&args.len()) => {
             let view_args = view::shared(
                 Path::new(&args[1]),

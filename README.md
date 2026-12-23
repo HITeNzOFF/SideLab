@@ -1,16 +1,24 @@
-![SideLab 0.9.1 for Windows — Studio sharing one application window](assets/banner.png)
+![SideLab 1.0.0 for Windows — private desktops and local task monitoring](assets/banner.png)
 
 # SideLab
 
 SideLab lets you follow builds, check project files and share **one application window** with an AI assistant. Launch a supported Windows app on a private desktop so the assistant can use its controls while you keep using your mouse and keyboard.
 
-**[Download for Windows x64](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SideLab-Setup.exe)** · [Portable ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SideLab-0.9.1-windows-x64.zip) · [Watch the demo (MP4, 32 s)](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SideLab-Studio.mp4) · [Release notes and checksums](https://github.com/HITeNzOFF/SideLab/releases/tag/v0.9.1)
+**[Download for Windows x64](https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-Setup.exe)** · [Portable ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-1.0.0-windows-x64.zip) · [Watch the demo (MP4, 32 s)](https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-Studio.mp4) · [Release notes and checksums](https://github.com/HITeNzOFF/SideLab/releases/tag/v1.0.0)
 
-[Quick start](#quick-start) · [Share a window](#share-a-window) · [Studio](#studio-in-091) · [Assistant setup](#connect-an-assistant-optional) · [CLI reference](RUST.md) · [MCP guide](bridge/README.md) · [Troubleshooting](#privacy-and-troubleshooting) · [Apache 2.0](#license)
+[Quick start](#quick-start) · [Share a window](#share-a-window) · [Studio](#studio-in-100) · [Assistant setup](#connect-an-assistant-optional) · [CLI reference](RUST.md) · [MCP guide](bridge/README.md) · [Troubleshooting](#privacy-and-troubleshooting) · [Apache 2.0](#license)
+
+## What's new in 1.0
+
+- **Safer upgrades.** Setup and removal check both executables and the uninstaller before replacing or removing files. If one is locked, close SideLab and its MCP sessions, then retry. Existing language and display preferences survive upgrades.
+- **Trustworthy diagnostics.** A leftover grant file no longer counts as a shared window. Studio checks the lifetime of the selected application before advertising its tools.
+- **Recovery and automation.** If the monitor exits unexpectedly, the next report marks the run as interrupted and keeps its last recorded progress. Check the original process before retrying. Run `SideLab.exe --version` to identify a build or `SideLab.exe --help` for the command list.
+
+The screenshots and walkthrough show Studio 0.9.1. Version 1.0 retains that layout and the Titanium logo.
 
 ## Quick start
 
-1. **Install.** Run `SideLab-Setup.exe`, choose English or Russian and open SideLab from Start. The installer is unsigned. Compare its SHA-256 hash with [SHA256SUMS](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SHA256SUMS) before running it.
+1. **Install.** Run `SideLab-Setup.exe`, choose English or Russian and open SideLab from Start. The installer is unsigned. Compare its SHA-256 hash with [SHA256SUMS](https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SHA256SUMS) before running it.
 2. **Choose a display.** Leave **Auto** selected for a second screen or a compact monitor on a single display. Choose **Window** for a resizable view.
 3. **Select Run demo on Home.** Follow 24 local checks in 15 seconds. No terminal, administrator rights, VM or AI account required.
 
@@ -19,15 +27,15 @@ SideLab lets you follow builds, check project files and share **one application 
 <details>
 <summary>Preview the demo · 13 seconds at 2.5× speed</summary>
 
-[![A local test runs from start to finish, followed by History, Connect, Sessions and Settings](assets/demo.gif)](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SideLab-Studio.mp4)
+[![A local test runs from start to finish, followed by History, Connect, Sessions and Settings](assets/demo.gif)](https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-Studio.mp4)
 
-The [full recording](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9.1/SideLab-Studio.mp4) runs at normal speed. It shows the built-in checks and interface, without a live AI session.
+The [full recording](https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-Studio.mp4) runs at normal speed. It shows the built-in checks and interface, without a live AI session.
 
 </details>
 
 ## Share a window
 
-**New in 0.9.1** · Use **Sessions** to let an MCP assistant inspect one Windows application while you keep using your mouse and keyboard. Window access is independent of the project folders you share through **Connect**.
+Use **Sessions** to let an MCP assistant inspect one Windows application while you keep using your mouse and keyboard. Window access is independent of the project folders you share through **Connect**.
 
 1. Choose **Sessions → Launch app** and select a trusted Windows GUI executable. Check its path before confirming.
 2. Select the window and choose **Preview** to see what the assistant will work with. Local preview works without granting screenshot access.
@@ -39,7 +47,7 @@ The [full recording](https://github.com/HITeNzOFF/SideLab/releases/download/v0.9
 
 Studio manages one application process at a time. It runs under your Windows account and retains your file and network access. Single-instance applications can redirect to a window on your main desktop. All local connections using the same registration can access an active grant. [Review permissions and limitations](bridge/README.md#temporary-window-access).
 
-## Studio in 0.9.1
+## Studio in 1.0.0
 
 Home shows the latest task, elapsed time and the three most recent events. When the total is known, the progress bar follows completed steps. For commands with no fixed total, follow the output count and elapsed time. SideLab disables **Run demo** while a task is active.
 
@@ -261,7 +269,9 @@ cargo test --release --locked
 cargo build --release --locked
 ```
 
-The Windows integration suite starts its GUI fixture on a private desktop. The fixture is marked ignored for direct runs because the isolation test launches it separately.
+The Windows integration suite starts its GUI fixture on a private desktop. The isolation test launches the GUI fixture separately. The recovery test interrupts a disposable monitor and checks that progress survives without replaying the command.
+
+With NSIS 3 on `PATH` or `MAKENSIS` set to the compiler executable, run `cargo test --release --locked --test installer -- --ignored`. This builds a silent test installer with a temporary installation directory, local shortcuts and a separate per-user registry key. It checks installation, locked executables, upgrades, removal and settings retention.
 
 Build the guest from the same checkout on Linux x64 with `cargo build --release --locked --manifest-path guest/Cargo.toml`. For cross-compilation from Windows, install the `x86_64-unknown-linux-musl` Rust target, set `CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER` to `rust-lld` and add `--target x86_64-unknown-linux-musl`. Run `sidelab-guest selftest` and `sidelab-guest desktop-check` in the guest.
 

@@ -1,5 +1,7 @@
 # CLI reference
 
+Use `SideLab.exe --version` for a single version line and `SideLab.exe --help` to list commands. Both exit without opening Studio.
+
 Use SideLab.exe with the arguments below. Paths to checked files, programs and directories must be absolute, local and free of links.
 
 | Command | Purpose |

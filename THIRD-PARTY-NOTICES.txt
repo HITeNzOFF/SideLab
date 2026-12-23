@@ -1,4 +1,4 @@
-SideLab 0.9.1 - third-party Rust packages
+SideLab 1.0.0 - third-party Rust packages
 
 This combined inventory covers Windows and the optional Debian guest, including
 build dependencies. License expressions come from the locked Cargo packages.

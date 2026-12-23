@@ -28,13 +28,26 @@ pub fn current(client: usize) -> Result<Value> {
     let path = env::current_exe()?
         .with_file_name("work")
         .join("window-grant.json");
-    let d = load(&path)?;
-    if d["client"] != client || !d["grant"].is_string() {
+    validated(&path, Some(client))
+}
+pub fn shared(file: &Path) -> bool {
+    validated(&file.with_file_name("window-grant.json"), None).is_ok()
+}
+fn validated(path: &Path, expected: Option<usize>) -> Result<Value> {
+    let d = load(path)?;
+    if !d["client"].is_u64()
+        || expected.is_some_and(|client| d["client"] != client)
+        || d["grant"].as_str().is_none_or(str::is_empty)
+    {
         return Err("Not shared".into());
     }
     let owner = u32::try_from(d["owner"].as_u64().ok_or("Missing owner")?)?;
     if d["ownerStart"] != window::created(owner)? {
         return Err("Studio closed".into());
+    }
+    let pid = u32::try_from(d["ProcessId"].as_u64().ok_or("Missing application")?)?;
+    if d["started"] != window::created(pid)? {
+        return Err("Application closed".into());
     }
     let cfg = json!({"desktop":d});
     mcp::validate(&cfg)?;

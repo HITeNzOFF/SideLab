@@ -76,6 +76,11 @@ fn live_access(dir: &std::path::Path, desktop: &Value) {
     list(&mut input);
     assert_eq!(receive()["tools"], json!([]));
     d["Window"] = desktop["Window"].clone();
+    d["started"] = json!(1);
+    fs::write(&path, d.to_string()).unwrap();
+    list(&mut input);
+    assert_eq!(receive()["tools"], json!([]));
+    d["started"] = desktop["started"].clone();
     fs::write(&path, d.to_string()).unwrap();
     list(&mut input);
     let allowed = receive();
@@ -192,6 +197,11 @@ fn config_and_mcp() {
 }
 #[test]
 fn ui() {
+    assert_eq!(
+        cli(&["--version"], "", true).trim(),
+        concat!("SideLab ", env!("CARGO_PKG_VERSION"))
+    );
+    assert!(cli(&["--help"], "", true).contains("doctor"));
     let report: Value = serde_json::from_str(&cli(&["doctor"], "", true)).unwrap();
     assert_eq!(report["version"], env!("CARGO_PKG_VERSION"));
     cli(&["settings-check"], "", true);
@@ -669,6 +679,54 @@ fn dashboard_demo() {
             .all(|r| r[1] == "ok" && r[2].as_str().unwrap().ends_with("4 / 4 checks"))
     );
     assert_eq!(rows[7][1], "ok");
+}
+
+#[test]
+fn interrupted_monitor() {
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("SideLab.exe");
+    fs::copy(EXE, &exe).unwrap();
+    let read = |action| {
+        let out = Command::new(&exe)
+            .args([action, "--brief"])
+            .output()
+            .unwrap();
+        out.status
+            .success()
+            .then(|| serde_json::from_slice::<Value>(&out.stdout).unwrap())
+    };
+    // Only the monitor lives in the temporary installation. The worker exits on its own.
+    let mut monitor = Command::new(&exe)
+        .args(["watch", "interrupt", EXE, "demo-worker", "6"])
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    loop {
+        if let Some(v) = read("report")
+            && v["status"] == "running"
+            && v["output"].as_u64().unwrap() > 0
+        {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    monitor.kill().unwrap();
+    monitor.wait().unwrap();
+    let last = read("report").unwrap();
+    assert_eq!(last["status"], "stopped");
+    assert_eq!(last["code"], "interrupted");
+    assert!(last["output"].as_u64().unwrap() > 0 && last.get("exit").is_none());
+    assert_eq!(read("history").unwrap(), json!([last]));
+    assert!(
+        Command::new(exe)
+            .args(["demo", "0"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
 }
 
 #[test]
