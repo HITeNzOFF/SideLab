@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-Setup.exe"><img src="assets/readme/setup.svg" width="204" alt="Download the Windows x64 installer"></a>&nbsp;
   <a href="https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-1.0.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="154" alt="Download the portable Windows x64 ZIP"></a>&nbsp;
-  <a href="https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-Studio.mp4"><img src="assets/readme/demo.svg" width="157" alt="Watch the 32-second demo"></a>
+  <a href="https://raw.githubusercontent.com/HITeNzOFF/SideLab/main/assets/Studio-1.0.0.mp4"><img src="assets/readme/demo.svg" width="157" alt="Watch the 32-second demo"></a>
 </p>
 
 <p align="center">
@@ -43,9 +43,9 @@
 <details>
 <summary><strong>Watch the walkthrough</strong> · 13 seconds at 2.5× speed</summary>
 
-[![SideLab runs local checks, then opens History, Connect, Sessions and Settings](assets/demo.gif)](https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-Studio.mp4)
+[![SideLab 1.0.0 runs 24 local checks, then shows History, Connect and Sessions](assets/demo.gif)](https://raw.githubusercontent.com/HITeNzOFF/SideLab/main/assets/Studio-1.0.0.mp4)
 
-[Watch at normal speed (MP4, 32 seconds)](https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-Studio.mp4). The walkthrough uses local checks without a live assistant.
+[Watch at normal speed (MP4, 32 seconds)](https://raw.githubusercontent.com/HITeNzOFF/SideLab/main/assets/Studio-1.0.0.mp4). The walkthrough uses local checks without a live assistant.
 
 </details>
 
@@ -68,8 +68,8 @@
 **Home** shows the current task, elapsed time and three most recent events. A known number of steps gives you a percentage. For an open-ended command, follow the output count and elapsed time.
 
 <p align="center">
-  <img src="assets/home.png" alt="SideLab Home during the local self-test, showing 11 of 24 checks complete"><br>
-  <sub>Studio 0.9.1 pictured throughout. The published 1.0.0 release keeps this layout.</sub>
+  <img src="assets/home.png" alt="SideLab Home during the local self-test, showing 10 of 24 checks complete">
+  <br><sub>Studio 1.0.0 · Built-in self-test on Windows</sub>
 </p>
 
 | Open | What you can do |
@@ -82,13 +82,17 @@
 | **Settings** | Choose a display, customize the appearance or set resource limits for new commands. |
 
 <details>
-<summary><strong>See the first launch and the full monitor</strong></summary>
+<summary><strong>See the first launch and task monitor in 1.0.0</strong></summary>
 
 ![The Home screen before the first task](assets/welcome.png)
 
 ![Studio monitor showing task activity, recent tasks and Windows resource usage](assets/studio.png)
 
 </details>
+
+**Monitor preview** · This development build shows a sample folder queue, file counts and system load in one view. The Windows 1.0.0 download includes the monitor shown above.
+
+![Preview of a folder queue with four folders complete, one running and three waiting](assets/monitor-preview.png)
 
 ### One display or two
 
@@ -139,7 +143,7 @@ Use **Sessions** for an application and **Connect** for project folders. Each ha
 
 > List the controls in the shared window. Which buttons are disabled? Leave everything unchanged.
 
-<p align="center"><img src="assets/sessions.png" alt="A shared Settings window with Actions and Images both off and Revoke access available"></p>
+<p align="center"><img src="assets/sessions.png" alt="A private Settings window selected for Codex before sharing, with Actions and Images off"></p>
 
 | Permission | What the assistant can do |
 | --- | --- |
