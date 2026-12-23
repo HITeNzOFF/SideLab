@@ -1,6 +1,7 @@
 mod appearance;
 mod check_path;
 mod dashboard;
+mod dense;
 mod formats;
 mod integrations;
 mod jobs;
@@ -103,6 +104,9 @@ fn diagnostics_omit_private_data() -> Result<()> {
     assert!(!report.to_string().contains("private-name"));
     Ok(())
 }
+fn start_in_monitor(cfg: &Value) -> bool {
+    cfg["theme"] == "Studio" && !matches!(cfg["mode"].as_str(), Some("Compact" | "Headless"))
+}
 fn main() -> Result<()> {
     let mut args = env::args().skip(1).collect::<Vec<_>>();
     let mut live = false;
@@ -138,7 +142,7 @@ fn main() -> Result<()> {
         }
         Ok(dir)
     };
-    let usage = "Use welcome | doctor | plan TARGET [ARGS] | auto [--live] TARGET [ARGS] | queue DIR [DIR...] | demo [SECONDS] | limits [CPU_PERCENT MEMORY_MIB] | watch LABEL EXE [ARG...] | history [--brief] | report [--brief] | live CONFIG [SECONDS] | view dashboard [--auto-close] | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | appearance [THEME LOGO] | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|claude-code|cursor|vscode|gemini] | mcp CONFIG";
+    let usage = "Use studio | welcome [folders|connect|sessions] | doctor | plan TARGET [ARGS] | auto [--live] TARGET [ARGS] | queue DIR [DIR...] | demo [SECONDS] | limits [CPU_PERCENT MEMORY_MIB] | watch LABEL EXE [ARG...] | history [--brief] | report [--brief] | live CONFIG [SECONDS] | view dashboard [--auto-close] | view guest | guest probe | host PID | start EXE [ARG...] | tray | mode [Auto|Compact|Window|Second|Headless] | log FILE | check DIRECTORY [PROFILE] [--junction LINK TARGET] [--brief] | settings | appearance [THEME LOGO] | compare ORIGINAL TRANSLATION | init CONFIG [PROJECT [LOG]] | window CONFIG | share CONFIG HWND [--image] [--actions] | connect CONFIG [codex|claude|claude-code|cursor|vscode|gemini] | mcp CONFIG";
     match args.first().map(String::as_str) {
         Some("--version" | "-V") if args.len() == 1 => {
             println!("SideLab {}", env!("CARGO_PKG_VERSION"))
@@ -347,8 +351,28 @@ fn main() -> Result<()> {
         Some("settings" | "settings-check") => settings_ui::run(file, args[0] == "settings-check")?,
         Some("tray") => tray::run(file)?,
         Some("doctor") if args.len() == 1 => println!("{}", diagnostics(&file)),
-        Some("welcome-check") => welcome::run(file, true)?,
-        Some("welcome") | None => welcome::run(file, false)?,
+        Some("welcome-check") => welcome::run(file, true, 25)?,
+        Some("studio") | None => {
+            let cfg = settings(&file)?;
+            if start_in_monitor(&cfg) {
+                if env::var_os("SIDELAB_TEST").is_none() {
+                    view::launch_tray()?;
+                }
+                view::run(file, &["dashboard".into()], false, PathBuf::new())?;
+            } else {
+                welcome::run(file, false, 25)?;
+            }
+        }
+        Some("welcome") => welcome::run(
+            file,
+            false,
+            match args.get(1).map(String::as_str) {
+                Some("folders") => 27,
+                Some("connect") => 28,
+                Some("sessions") => 29,
+                _ => 25,
+            },
+        )?,
         _ => return Err(usage.into()),
     }
     Ok(())
@@ -357,8 +381,14 @@ fn main() -> Result<()> {
 fn settings_round_trip() {
     let tmp = tempfile::tempdir().unwrap();
     let p = tmp.path().join("display.json");
+    assert!(start_in_monitor(&settings(&p).unwrap()));
+    assert!(!start_in_monitor(
+        &json!({"theme":"Studio","mode":"Headless"})
+    ));
+    assert!(!start_in_monitor(&json!({"theme":"Orbit","mode":"Auto"})));
     fs::write(&p, r#"{"mode":"Compact","idleMinutes":17}"#).unwrap();
     let mut cfg = settings(&p).unwrap();
+    assert!(!start_in_monitor(&cfg));
     assert_eq!(cfg["theme"], "Studio");
     assert_eq!(cfg["logo"], "Titanium");
     for theme in appearance::THEMES {

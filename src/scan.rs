@@ -139,7 +139,7 @@ fn files(
     root: &Path,
     profile: &str,
     unsupported: &mut usize,
-    tick: &mut impl FnMut() -> Result<()>,
+    tick: &mut impl FnMut(usize, Option<&Path>) -> Result<()>,
 ) -> Result<BTreeMap<String, PathBuf>> {
     let mut stack = vec![root.to_owned()];
     let mut files = BTreeMap::new();
@@ -148,7 +148,7 @@ fn files(
         #[cfg(windows)]
         let _pin = crate::check_path::Root::resolve(&dir, None)?;
         for item in fs::read_dir(dir)? {
-            tick()?;
+            tick(0, None)?;
             let item = item?;
             let p = item.path();
             let m = p.symlink_metadata()?;
@@ -219,14 +219,14 @@ pub fn valid_profile(profile: &str) -> bool {
     matches!(profile, "Files" | "Skyrim" | "RimWorld" | "Auto")
 }
 pub fn check(root: &Path, profile: &str, limit: usize, cache: &Path) -> Result<Value> {
-    controlled(root, profile, limit, cache, &mut || Ok(()))
+    controlled(root, profile, limit, cache, &mut |_, _| Ok(()))
 }
 pub fn controlled(
     root: &Path,
     profile: &str,
     limit: usize,
     cache: &Path,
-    tick: &mut impl FnMut() -> Result<()>,
+    tick: &mut impl FnMut(usize, Option<&Path>) -> Result<()>,
 ) -> Result<Value> {
     local(root)?;
     if !valid_profile(profile) {
@@ -267,7 +267,7 @@ pub fn controlled(
     #[cfg(windows)]
     let mut parent: Option<crate::check_path::Root> = None;
     for (name, p) in &files {
-        tick()?;
+        tick(current.len(), Some(p))?;
         #[cfg(windows)]
         {
             let dir = p.parent().ok_or("Missing parent")?;
@@ -335,7 +335,7 @@ pub fn controlled(
     }
     let mut tmp = tempfile::NamedTempFile::new_in(cache)?;
     serde_json::to_writer(&mut tmp, &current)?;
-    tick()?;
+    tick(current.len(), None)?;
     tmp.persist(index)?;
     let status = if files.is_empty() {
         "empty"

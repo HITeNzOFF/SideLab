@@ -17,9 +17,45 @@ fn write(dir: &Path, s: &mut Value) -> Result<()> {
     store_report(dir, s)
 }
 fn store_report(dir: &Path, s: &Value) -> Result<()> {
+    publish_json(&dir.join("current.json"), s)
+}
+fn publish_json(path: &Path, s: &Value) -> Result<()> {
+    let dir = path.parent().ok_or("Missing report directory")?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer(&mut tmp, s)?;
-    tmp.persist(dir.join("current.json"))?;
+    // Windows readers can briefly deny replacement. Keep the last complete report visible.
+    #[cfg(windows)]
+    for delay in [5, 10, 20, 40, 80, 160] {
+        match tmp.persist(path) {
+            Ok(_) => return Ok(()),
+            Err(e) if matches!(e.error.raw_os_error(), Some(5 | 32 | 33)) => {
+                tmp = e.file;
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    tmp.persist(path)?;
+    Ok(())
+}
+#[cfg(all(test, windows))]
+#[test]
+fn temporary_report_reader() -> Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("current.json");
+    store_report(dir.path(), &json!({"output":1}))?;
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&path)?;
+    let held = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(45));
+        drop(reader);
+    });
+    store_report(dir.path(), &json!({"output":2}))?;
+    held.join().unwrap();
+    assert_eq!(report_file(&path)?["output"], 2);
     Ok(())
 }
 fn active(s: &Value) -> bool {
@@ -300,11 +336,15 @@ fn recover_only_abandoned_tasks() -> Result<()> {
     let dir = tmp.path();
     for state in ["running", "paused"] {
         let held = lock(dir)?;
-        let mut s = json!({"status":state,"lines":[],"start":1797369283.0510585,"output":7});
+        let mut s =
+            json!({"status":state,"lines":[],"start":1797369283.0510585,"output":7,"results":[]});
+        fs::write(dir.join("queue-view.json"), "{}")?;
         write(dir, &mut s)?;
         assert_eq!(current(dir)?, s);
+        assert!(dir.join("queue-view.json").exists());
         drop(held);
         let stopped = current(dir)?;
+        assert!(!dir.join("queue-view.json").exists());
         assert_eq!(stopped["status"], "stopped");
         assert_eq!(stopped["code"], "interrupted");
         assert_eq!(stopped["end"], s["end"]);
@@ -344,6 +384,8 @@ fn lock(dir: &Path) -> Result<fs::File> {
         .write(true)
         .open(dir.join("watch.lock"))?;
     lock.try_lock().map_err(|_| "Another task is active")?;
+    // Only the queue holding this lock can own a live file, even after a crash.
+    let _ = fs::remove_file(dir.join("queue-view.json"));
     // Re-read under the same lock as the next writer. Never replay a command.
     let path = dir.join("current.json");
     if let Ok(mut s) = report_file(&path)
@@ -446,7 +488,7 @@ pub fn summary(
     path: &Path,
     profile: &str,
     cache: &Path,
-    tick: &mut impl FnMut() -> Result<()>,
+    tick: &mut impl FnMut(usize, Option<&Path>) -> Result<()>,
 ) -> Value {
     let result = crate::check_path::Root::resolve(path, None)
         .and_then(|d| crate::scan::controlled(&d.path, profile, 0, cache, tick));
@@ -478,6 +520,10 @@ fn controlled_queue() -> Result<()> {
     assert!(queue(&work, &paths, &cache, Some(rx))?.is_null());
     assert_eq!(history(&work)?[0]["status"], "stopped");
     assert!(!cache.exists());
+    assert!(!work.join("queue-view.json").exists());
+    let cancelled = current(&work)?;
+    assert_eq!(cancelled["times"][0].as_array().unwrap().len(), 2);
+    assert!(!cancelled.to_string().contains("example"));
     let (tx, rx) = channel();
     tx.send(Control::Pause)?;
     tx.send(Control::Resume)?;
@@ -488,6 +534,13 @@ fn controlled_queue() -> Result<()> {
     assert!(queue(&work, &paths, &cache, Some(rx))?.is_null());
     let after = queue(&work, &paths, &cache, None)?;
     assert_eq!(after[0]["changes"], 1);
+    let latest = current(&work)?;
+    assert_eq!(latest["times"][0].as_array().unwrap().len(), 2);
+    assert_eq!(latest["interactive"], false);
+    assert_eq!(latest["partial"], 0);
+    assert!(latest["times"][0][1].as_f64() >= latest["times"][0][0].as_f64());
+    assert!(!work.join("queue-view.json").exists());
+    assert!(brief(latest).get("times").is_none());
     assert_eq!(after[0]["errors"], 1);
     let data = json!({"status":"error","errors":1,"issues":["private.json"]});
     record_checks(&work, now(), &[&data], 22)?;
@@ -516,13 +569,49 @@ pub fn queue(
     }
     let _lock = lock(dir)?;
     let mut s = json!({"task":"Project queue","status":"running","start":now(),"lines":[],"output":0,"total":paths.len(),"results":[],"errors":0});
+    // The local viewer alone gets display names. Reports, history and MCP keep aliases.
+    let mut live = json!({"start":s["start"], "names":paths.iter().map(|p| Path::new(p).file_name().unwrap_or_default().to_string_lossy()).collect::<Vec<_>>()});
+    let view = dir.join("queue-view.json");
+    struct Cleanup<'a>(&'a Path);
+    impl Drop for Cleanup<'_> {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(self.0);
+        }
+    }
+    let _cleanup = Cleanup(&view);
+    let visible = crate::settings(&dir.join("display.json"))
+        .is_ok_and(|cfg| cfg["mode"] != "Headless" && cfg["theme"] == "Studio");
+    let publish = |data: &Value| -> Result<()> {
+        if !visible {
+            return Ok(());
+        }
+        publish_json(&view, data)
+    };
+    s["interactive"] = json!(control.is_some());
+    s["times"] = json!([]);
     event(&mut s, "info", "Checking projects in order");
     write(dir, &mut s)?;
     let mut failed = 0;
     for (i, path) in paths.iter().enumerate() {
         let alias = crate::integrations::alias(i);
         let mut stopped = false;
-        let mut tick = || -> Result<()> {
+        let started = now();
+        s["times"].as_array_mut().unwrap().push(json!([started]));
+        s["partial"] = json!(0);
+        live["file"] = json!(null);
+        live["index"] = json!(i);
+        let _ = publish(&live);
+        write(dir, &mut s)?;
+        let mut last = Instant::now();
+        let mut tick = |done: usize, file: Option<&Path>| -> Result<()> {
+            let update = last.elapsed().as_millis() >= 500;
+            if update {
+                last = Instant::now();
+                s["partial"] = json!(done);
+                live["file"] = json!(file.and_then(Path::file_name).map(|p| p.to_string_lossy()));
+                let _ = publish(&live);
+                write(dir, &mut s)?;
+            }
             if let Some(rx) = &control {
                 use std::sync::mpsc::TryRecvError;
                 let mut cmd = match rx.try_recv() {
@@ -531,6 +620,7 @@ pub fn queue(
                     Err(TryRecvError::Disconnected) => Control::Stop,
                 };
                 if matches!(cmd, Control::Pause) {
+                    s["partial"] = json!(done);
                     s["status"] = json!("paused");
                     write(dir, &mut s)?;
                     cmd = rx.recv().unwrap_or(Control::Stop);
@@ -538,6 +628,7 @@ pub fn queue(
                     write(dir, &mut s)?;
                 }
                 if matches!(cmd, Control::Stop) {
+                    s["partial"] = json!(done);
                     stopped = true;
                     return Err("Queue stopped".into());
                 }
@@ -545,6 +636,7 @@ pub fn queue(
             Ok(())
         };
         let r = summary(Path::new(path), "Auto", cache, &mut tick);
+        s["times"][i].as_array_mut().unwrap().push(json!(now()));
         if stopped {
             s["status"] = json!("stopped");
             event(&mut s, "info", "Queue cancelled");
@@ -568,6 +660,7 @@ pub fn queue(
                 r["done"].as_u64().unwrap_or(0)
             ),
         );
+        s["partial"] = json!(0);
         s["results"].as_array_mut().unwrap().push(r);
         s["output"] = json!(i + 1);
         s["errors"] = json!(failed);

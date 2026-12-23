@@ -288,7 +288,21 @@ fn mask(id: i32) -> &'static [u8; SIDE * SIDE] {
 pub fn nav_icon(c: &mut Canvas, id: i32, x: i32, y: i32, fg: u32, bg: u32) {
     draw_icon(c, mask(id), x, y, fg, bg);
 }
+pub fn scaled_icon(c: &mut Canvas, id: i32, x: i32, y: i32, size: i32, fg: u32, bg: u32) {
+    blit(c, mask(id), x, y, size, fg, bg)
+}
 fn draw_icon<const N: usize>(c: &mut Canvas, mask: &[u8; N], x: i32, y: i32, fg: u32, bg: u32) {
+    blit(c, mask, x, y, N.isqrt() as i32, fg, bg)
+}
+fn blit<const N: usize>(
+    c: &mut Canvas,
+    mask: &[u8; N],
+    x: i32,
+    y: i32,
+    size: i32,
+    fg: u32,
+    bg: u32,
+) {
     let pixels = mask.map(|a| {
         let a = u32::from(a);
         let channel = |shift: u32| {
@@ -312,12 +326,14 @@ fn draw_icon<const N: usize>(c: &mut Canvas, mask: &[u8; N], x: i32, y: i32, fg:
         ..Default::default()
     };
     unsafe {
+        let old_mode = SetStretchBltMode(c.0, HALFTONE);
+        SetBrushOrgEx(c.0, 0, 0, std::ptr::null_mut());
         StretchDIBits(
             c.0,
             x,
             y,
-            side,
-            side,
+            size,
+            size,
             0,
             0,
             side,
@@ -327,6 +343,7 @@ fn draw_icon<const N: usize>(c: &mut Canvas, mask: &[u8; N], x: i32, y: i32, fg:
             DIB_RGB_COLORS,
             SRCCOPY,
         );
+        SetStretchBltMode(c.0, old_mode);
     }
 }
 

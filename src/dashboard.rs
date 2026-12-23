@@ -226,6 +226,8 @@ pub enum Style {
     Body,
     Title,
     Time,
+    #[cfg(windows)]
+    Number,
     Right,
     Center,
     Editorial,

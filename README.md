@@ -6,14 +6,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-Setup.exe"><img src="assets/readme/setup.svg" width="204" alt="Download the Windows x64 installer"></a>&nbsp;
-  <a href="https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-1.0.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="154" alt="Download the portable Windows x64 ZIP"></a>&nbsp;
-  <a href="https://raw.githubusercontent.com/HITeNzOFF/SideLab/main/assets/Studio-1.0.0.mp4"><img src="assets/readme/demo.svg" width="157" alt="Watch the 32-second demo"></a>
+  <a href="https://github.com/HITeNzOFF/SideLab/releases/download/v1.1.0/SideLab-Setup.exe"><img src="assets/readme/setup.svg" width="204" alt="Download the Windows x64 installer"></a>&nbsp;
+  <a href="https://github.com/HITeNzOFF/SideLab/releases/download/v1.1.0/SideLab-1.1.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="154" alt="Download the portable Windows x64 ZIP"></a>&nbsp;
+  <a href="https://github.com/HITeNzOFF/SideLab/releases/download/v1.1.0/SideLab-Studio.mp4"><img src="assets/readme/demo.svg" width="157" alt="Watch the 32-second demo"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/HITeNzOFF/SideLab/releases/tag/v1.0.0">v1.0.0 release notes</a> &nbsp;·&nbsp;
-  <a href="https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SHA256SUMS">Checksums</a> &nbsp;·&nbsp;
+  <a href="https://github.com/HITeNzOFF/SideLab/releases/tag/v1.1.0">v1.1.0 release notes</a> &nbsp;·&nbsp;
+  <a href="https://github.com/HITeNzOFF/SideLab/releases/download/v1.1.0/SHA256SUMS">Checksums</a> &nbsp;·&nbsp;
   <a href="RUST.md">CLI reference</a> &nbsp;·&nbsp;
   <a href="bridge/README.md">MCP guide</a> &nbsp;·&nbsp;
   <a href="LICENSE">Apache 2.0</a>
@@ -34,28 +34,27 @@
 
 **Run a local demo in 15 seconds.** All you need is a Windows x64 PC. The demo works without an AI account, a terminal, administrator rights or a virtual machine.
 
-1. **Install SideLab.** The [Windows x64 installer](https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-Setup.exe) is unsigned. Compare its SHA-256 hash with [SHA256SUMS](https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SHA256SUMS) before running it. Choose English or Russian and open SideLab from Start.
-2. **Leave the display on Auto.** SideLab fills your second display if you have one. On a single screen, it opens a compact monitor in the lower-right corner.
-3. **Select Home → Run demo.** Follow 24 checks in the monitor. When the run finishes, open **History** to see the result.
+1. **Install SideLab.** The [Windows x64 installer](https://github.com/HITeNzOFF/SideLab/releases/download/v1.1.0/SideLab-Setup.exe) is unsigned. Compare its SHA-256 hash with [SHA256SUMS](https://github.com/HITeNzOFF/SideLab/releases/download/v1.1.0/SHA256SUMS) before running it. Choose English or Russian and open SideLab from Start.
+2. **Leave the display on Auto.** The Studio monitor opens on your second display or in a regular window on a single screen.
+3. **Select Run demo** in the lower-right corner. Follow 24 checks in the monitor. When the run finishes, open **History** to see the result.
 
-**Prefer a portable copy?** Extract the entire [ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-1.0.0-windows-x64.zip) to a writable folder and open `SideLabUI.exe`. Keep both executables together. The tray menu can reopen Studio.
+**Prefer a portable copy?** Extract the entire [ZIP](https://github.com/HITeNzOFF/SideLab/releases/download/v1.1.0/SideLab-1.1.0-windows-x64.zip) to a writable folder and open `SideLabUI.exe`. Keep both executables together. The tray menu can reopen Studio.
 
 <details>
 <summary><strong>Watch the walkthrough</strong> · 13 seconds at 2.5× speed</summary>
 
-[![SideLab 1.0.0 runs 24 local checks, then shows History, Connect and Sessions](assets/demo.gif)](https://raw.githubusercontent.com/HITeNzOFF/SideLab/main/assets/Studio-1.0.0.mp4)
+[![SideLab 1.1.0 runs 24 local checks, then pauses and resumes a queue of eight folders](assets/demo.gif)](https://github.com/HITeNzOFF/SideLab/releases/download/v1.1.0/SideLab-Studio.mp4)
 
-[Watch at normal speed (MP4, 32 seconds)](https://raw.githubusercontent.com/HITeNzOFF/SideLab/main/assets/Studio-1.0.0.mp4). The walkthrough uses local checks without a live assistant.
+[Watch at normal speed (MP4, 32 seconds)](https://github.com/HITeNzOFF/SideLab/releases/download/v1.1.0/SideLab-Studio.mp4). The walkthrough uses local checks without a live assistant.
 
 </details>
 
 <details>
-<summary><strong>What's new in 1.0</strong> · upgrades, window access and recovery</summary>
+<summary><strong>What's new in 1.1</strong> · Studio opens directly in the task monitor</summary>
 
-- Setup checks for locked executables before an upgrade or removal. It preserves language and display preferences.
-- Studio checks whether the selected application is still running before offering window tools to a client. A leftover grant file alone cannot enable access.
-- If monitoring stops unexpectedly, the next report marks the run as interrupted and keeps its last progress. Check the original process before retrying.
-- Run `SideLab.exe --version` to identify a build or `SideLab.exe --help` to list commands.
+- Start the built-in demo, browse History or open Folders, Connect, Sessions and Settings from the monitor.
+- Follow up to 16 folders with individual start times, file counts and results. Pause, resume or cancel a queue started from Studio.
+- On one display, Auto opens a regular window when you launch SideLab and a compact viewer for background jobs. Your saved display mode, theme and logo color still apply.
 
 </details>
 
@@ -65,12 +64,9 @@
 
 ## Studio
 
-**Home** shows the current task, elapsed time and three most recent events. A known number of steps gives you a percentage. For an open-ended command, follow the output count and elapsed time.
+**Monitor** is the default Studio screen. Follow the active task, elapsed time and recent events alongside live CPU and memory graphs. Select the **SideLab** logo or press <kbd>Home</kbd> for diagnostics, language and update controls.
 
-<p align="center">
-  <img src="assets/home.png" alt="SideLab Home during the local self-test, showing 10 of 24 checks complete">
-  <br><sub>Studio 1.0.0 · Built-in self-test on Windows</sub>
-</p>
+![Studio monitoring the built-in Windows self-test](assets/studio.png)
 
 | Open | What you can do |
 | --- | --- |
@@ -82,17 +78,17 @@
 | **Settings** | Choose a display, customize the appearance or set resource limits for new commands. |
 
 <details>
-<summary><strong>See the first launch and task monitor in 1.0.0</strong></summary>
+<summary><strong>See the first launch and Home controls</strong></summary>
 
-![The Home screen before the first task](assets/welcome.png)
+![Studio before the first task, with Run demo in the lower-right corner](assets/welcome.png)
 
-![Studio monitor showing task activity, recent tasks and Windows resource usage](assets/studio.png)
+![Home during a local self-test, with diagnostics and language controls](assets/home.png)
 
 </details>
 
-**Monitor preview** · This development build shows a sample folder queue, file counts and system load in one view. The Windows 1.0.0 download includes the monitor shown above.
+**Folder queue** · Choose **Folders → Add folder → Check folders**. Each row shows the folder's start time, file count, elapsed time and status. Use <kbd>Page Up</kbd> and <kbd>Page Down</kbd> to browse longer lists. Pause, resume and cancel are available for queues started from Studio.
 
-![Preview of a folder queue with four folders complete, one running and three waiting](assets/monitor-preview.png)
+![A paused queue with four folders complete and three waiting](assets/folder-queue.png)
 
 ### One display or two
 
@@ -100,13 +96,13 @@ Open **Settings → Display & idle**, choose a mode and select **Save**. Right-c
 
 | Mode | Where the monitor opens |
 | --- | --- |
-| **Auto** | Full screen on a second display, compact on a single display |
+| **Auto** | Full screen on a second display. On one display, manual launches open a regular window and background jobs open a compact viewer. |
 | **Second display** | Full screen on a second display, a regular window if unavailable |
 | **Window** | A resizable window on the primary display |
 | **Compact** | A small window near the lower-right corner |
 | **Headless** | No viewer. Reports and history stay available through the CLI. |
 
-Task-launched monitors close after five idle minutes by default. A monitor opened manually stays open. Change the capture interval from 1 to 5 seconds to reduce preview frequency, then reopen the viewer. Under **Performance**, CPU and memory limits apply to new Windows command trees.
+Compact and Headless modes open Home when you launch the app. A saved alternative theme also keeps Home as the entry point. Task-launched monitors close after five idle minutes by default. A monitor opened manually stays open. Change the capture interval from 1 to 5 seconds to reduce preview frequency, then reopen the viewer. Under **Performance**, CPU and memory limits apply to new Windows command trees.
 
 ### Choose a theme and logo color
 
@@ -119,7 +115,7 @@ Task-launched monitors close after five idle minutes by default. A monitor opene
 
 | Theme | Monitor layout |
 | --- | --- |
-| Studio | Task log, recent tasks and resource graphs |
+| Studio | Task monitor with top navigation, folder progress and resource graphs |
 | Signal | Wide progress bar above a two-column report |
 | Orbit | Circular progress indicator |
 | Folio | Serif headings and warm tones |
@@ -284,7 +280,7 @@ Windows executables are routed by their PE subsystem. Console programs can open 
 <details>
 <summary><strong>Optional Debian workspace</strong> · Hyper-V and SSH</summary>
 
-The [Debian x64 archive](https://github.com/HITeNzOFF/SideLab/releases/download/v1.0.0/SideLab-1.0.0-debian-x64.zip) provides a Rust guest executable and shell helpers for an existing VM. Bring your own VM image and SSH keys. Follow the [guest guide](outputs/lab/guest.md) for SSH host verification, X11 prerequisites and installation.
+The [Debian x64 archive](https://github.com/HITeNzOFF/SideLab/releases/download/v1.1.0/SideLab-1.1.0-debian-x64.zip) provides a Rust guest executable and shell helpers for an existing VM. Bring your own VM image and SSH keys. Follow the [guest guide](outputs/lab/guest.md) for SSH host verification, X11 prerequisites and installation.
 
 ```bat
 SideLab.exe guest probe
@@ -301,6 +297,8 @@ Choose **Debian tasks** for a report or **Debian desktop** for the graphical ses
 <a name="common-questions"></a>
 
 ## Privacy and troubleshooting
+
+During a Studio queue, the local monitor can display folder names and the current filename. SideLab stores them temporarily in `work/queue-view.json` and removes the file when the queue ends or an interrupted queue is recovered. Saved queue reports use project aliases.
 
 Keep credentials out of task titles, arguments and shared windows. An MCP client may send results to its model provider. Leave `details` disabled unless you intend to share filenames and log samples.
 

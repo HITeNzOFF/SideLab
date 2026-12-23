@@ -4,7 +4,8 @@ fn start() -> std::io::Result<()> {
     let action = match env::args().nth(1).as_deref() {
         Some("settings") => "settings",
         Some("tray") => "tray",
-        _ => "welcome",
+        Some("welcome") => "welcome",
+        _ => "studio",
     };
     let exe = env::current_exe()?.with_file_name("SideLab.exe");
     if !exe.is_file() {

@@ -1245,6 +1245,22 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 );
                 1
             }
+            QUEUE_CONTROL if !ptr.is_null() => {
+                let home = &mut *ptr;
+                if home.queue.is_some()
+                    && !home.closing
+                    && matches!(w, 12 | 23 | 24)
+                    && (w == 12 || home.paused == (w == 24))
+                    && let Ok(s) = jobs::current(home.file.parent().unwrap())
+                    && s["interactive"] == true
+                    && s["start"].as_f64().map(f64::to_bits) == Some(l as u64)
+                    && matches!(s["status"].as_str(), Some("running" | "paused"))
+                {
+                    let _ = home.action(h, if w == 12 { 12 } else { 23 }, false);
+                    home.refresh(h);
+                }
+                0
+            }
             WM_COMMAND if !ptr.is_null() => {
                 let id = (w & 65535) as i32;
                 if id == 2 {
@@ -1514,7 +1530,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
         }
     }
 }
-pub fn run(file: PathBuf, test: bool) -> Result<()> {
+pub const QUEUE_CONTROL: u32 = WM_APP + 23;
+pub fn run(file: PathBuf, test: bool, page: usize) -> Result<()> {
     let cfg = settings(&file)?;
     crate::appearance::apply(&cfg);
     let detected = std::array::from_fn(ai::detected);
@@ -1572,12 +1589,13 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
         if !test {
             let prev = FindWindowW(class.as_ptr(), null());
             if !prev.is_null() {
+                PostMessageW(prev, WM_COMMAND, page, 0);
                 ShowWindow(prev, SW_RESTORE);
                 SetForegroundWindow(prev);
                 return Ok(());
             }
             if env::var_os("SIDELAB_TEST").is_none() {
-                launch(&["tray"])?;
+                crate::view::launch_tray()?;
             }
         }
         let instance = GetModuleHandleW(null());
@@ -1670,6 +1688,9 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
             }
         }
         if !test {
+            if page != 25 {
+                home.action(h, page as i32, false)?;
+            }
             home.poll(h);
         }
         home.refresh(h);
@@ -1730,6 +1751,36 @@ pub fn run(file: PathBuf, test: bool) -> Result<()> {
                 fs::create_dir(dir)?;
             }
             ai::probe(&ai::target(&tmp.path().join("projects"), &dirs)?)?;
+            // Exercise the viewer's controls without touching a real queue or showing the window.
+            home.file = tmp.path().join("display.json");
+            let lock = fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(tmp.path().join("watch.lock"))?;
+            lock.try_lock()?;
+            let start = jobs::now();
+            let id = start.to_bits() as isize;
+            fs::write(
+                tmp.path().join("current.json"),
+                json!({"start":start,"status":"running","interactive":true,"lines":[]}).to_string(),
+            )?;
+            let (tx, rx) = std::sync::mpsc::channel();
+            home.queue = Some((tx, std::thread::spawn(|| None)));
+            SendMessageW(h, QUEUE_CONTROL, 12, id - 1);
+            assert!(rx.try_recv().is_err());
+            for (button, expected) in [
+                (23, jobs::Control::Pause),
+                (24, jobs::Control::Resume),
+                (12, jobs::Control::Stop),
+            ] {
+                SendMessageW(h, QUEUE_CONTROL, button, id);
+                assert_eq!(
+                    std::mem::discriminant(&rx.try_recv()?),
+                    std::mem::discriminant(&expected)
+                );
+            }
+            home.queue.take().unwrap().1.join().unwrap();
             DestroyWindow(h);
         } else {
             ShowWindow(h, SW_SHOW);

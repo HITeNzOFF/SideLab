@@ -21,10 +21,10 @@ InstallDirRegKey HKCU "${APPKEY}" "InstallLocation"
 Icon "assets\sidelab.ico"
 UninstallIcon "assets\sidelab.ico"
 SetCompressor /SOLID lzma
-VIProductVersion "1.0.0.0"
+VIProductVersion "1.1.0.0"
 VIAddVersionKey "ProductName" "SideLab"
 VIAddVersionKey "FileDescription" "SideLab for Windows"
-VIAddVersionKey "FileVersion" "1.0.0"
+VIAddVersionKey "FileVersion" "1.1.0"
 VIAddVersionKey "LegalCopyright" "Copyright 2026 HITeNzOFF"
 !define MUI_ICON "assets\sidelab.ico"
 !define MUI_UNICON "assets\sidelab.ico"
@@ -138,7 +138,7 @@ FunctionEnd
   ClearErrors
 !macroend
 
-Section "SideLab 1.0.0" core
+Section "SideLab 1.1.0" core
   SectionIn RO
   !insertmacro CheckFiles
   SetOutPath "$INSTDIR"
@@ -161,7 +161,7 @@ Section "SideLab 1.0.0" core
   File "assets\demo.gif"
   File "assets\welcome.png"
   File "assets\studio.png"
-  File "assets\monitor-preview.png"
+  File "assets\folder-queue.png"
   File "assets\settings.png"
   SetOutPath "$INSTDIR\assets\readme"
   File "assets\readme\cover.svg"
@@ -212,7 +212,7 @@ Section "SideLab 1.0.0" core
     ${EndIf}
   ${EndIf}
   WriteRegStr HKCU "${APPKEY}" "DisplayName" "SideLab"
-  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "1.0.0"
+  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "1.1.0"
   WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${APPKEY}" "DisplayIcon" "$INSTDIR\SideLabUI.exe"
   WriteRegStr HKCU "${APPKEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
@@ -247,7 +247,7 @@ Section "Uninstall"
   Delete "$INSTDIR\assets\welcome.png"
   Delete "$INSTDIR\assets\demo.gif"
   Delete "$INSTDIR\assets\studio.png"
-  Delete "$INSTDIR\assets\monitor-preview.png"
+  Delete "$INSTDIR\assets\folder-queue.png"
   Delete "$INSTDIR\assets\settings.png"
   Delete "$INSTDIR\assets\readme\cover.svg"
   Delete "$INSTDIR\assets\readme\start.svg"

@@ -357,7 +357,7 @@ pub fn file_worker(job: Value) -> Result<Value> {
                     Path::new(item["path"].as_str().ok_or("Path")?),
                     item["profile"].as_str().unwrap_or("Files"),
                     &cache,
-                    &mut || Ok(()),
+                    &mut |_, _| Ok(()),
                 );
             }
             Ok(text(results))

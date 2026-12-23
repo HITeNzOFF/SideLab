@@ -1,4 +1,4 @@
-use crate::{Result, settings, tray, vm};
+use crate::{Result, dense, settings, tray, vm};
 use base64::Engine;
 use std::{
     io::{BufRead, BufReader, Read},
@@ -162,6 +162,18 @@ unsafe extern "system" fn monitor(h: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) 
     }
     1
 }
+fn compact(mode: &str, manual_studio: bool) -> bool {
+    mode == "Compact" || mode == "Auto" && !manual_studio
+}
+
+#[test]
+fn studio_one_screen() {
+    assert!(!compact("Auto", true));
+    assert!(compact("Auto", false));
+    assert!(compact("Compact", true));
+    assert!(!compact("Window", false));
+}
+
 fn layout(h: HWND, force: bool) -> Result<()> {
     let config = settings(CONFIG.get().unwrap())?;
     crate::appearance::refresh(h, &config);
@@ -213,7 +225,12 @@ fn layout(h: HWND, force: bool) -> Result<()> {
                 .find(|m| m.dwFlags & 1 != 0)
                 .ok_or("No primary monitor")?
                 .rcWork;
-            let compact = matches!(mode, "Auto" | "Compact");
+            let compact = compact(
+                mode,
+                LOCAL.get() == Some(&true)
+                    && crate::appearance::theme() == "Studio"
+                    && IDLE.lock().unwrap().is_none(),
+            );
             let w = (if compact { 480 } else { 1080 })
                 .min(area.right - area.left - 24)
                 .min((area.bottom - area.top - 24) * 16 / 9);
@@ -269,7 +286,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             REOPEN => {
                 let mut idle = IDLE.lock().unwrap();
                 if w == 0 {
-                    *idle = None;
+                    let was_automatic = idle.take().is_some();
+                    drop(idle);
+                    if was_automatic && crate::appearance::theme() == "Studio" {
+                        let _ = layout(h, true);
+                    }
                 } else if let Some(timer) = idle.as_mut() {
                     *timer = Idle::default();
                 }
@@ -279,8 +300,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 let mut r = RECT::default();
                 GetClientRect(h, &mut r);
                 let u = dashboard::unit(r.right, r.bottom);
-                r.top = 12 * u + u / 2;
-                r.bottom = r.top + u;
+                if LOCAL.get() == Some(&true) && dense::enabled(r.right, r.bottom) {
+                    r.top = 128 * r.bottom / 698;
+                    r.bottom = 134 * r.bottom / 698 + 1;
+                } else {
+                    r.top = 12 * u + u / 2;
+                    r.bottom = r.top + u;
+                }
                 crate::studio::tick(h, w, Some(r));
                 0
             }
@@ -299,16 +325,68 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 let x = l as i16 as i32;
                 let y = (l >> 16) as i16 as i32;
                 let reading = HISTORY.lock().unwrap().is_some();
-                if let Some(key) = dashboard::navigation(r.right, r.bottom, x, y, reading) {
+                if dense::enabled(r.right, r.bottom) {
+                    let report = if reading {
+                        HISTORY
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .map(|(rows, i)| rows[*i].clone())
+                    } else {
+                        IMAGE
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .and_then(|f| f.report.clone())
+                    };
+                    if let Some(s) = report
+                        && let Some(id) =
+                            dense::hit(x * 1200 / r.right, y * 698 / r.bottom, &s, reading)
+                    {
+                        if id == 72 || reading && matches!(id, 37 | 39) {
+                            navigate(h, id)
+                        } else {
+                            dense::action(id, &s);
+                            InvalidateRect(h, null(), 0);
+                        }
+                    }
+                } else if let Some(key) = dashboard::navigation(r.right, r.bottom, x, y, reading) {
                     navigate(h, key);
                 }
                 0
             }
+            WM_KEYDOWN if w == 36 && LOCAL.get() == Some(&true) => {
+                if l & (1 << 30) == 0 && crate::appearance::theme() == "Studio" {
+                    dense::action(25, &serde_json::Value::Null);
+                }
+                0
+            }
             WM_KEYDOWN
-                if matches!(w, 72 | 37 | 39) || (w == 27 && HISTORY.lock().unwrap().is_some()) =>
+                if matches!(w, 72 | 37 | 39 | 33 | 34)
+                    || (w == 27 && HISTORY.lock().unwrap().is_some()) =>
             {
                 if l & (1 << 30) == 0 {
-                    navigate(h, w);
+                    if (matches!(w, 37 | 39) && HISTORY.lock().unwrap().is_none())
+                        || matches!(w, 33 | 34)
+                    {
+                        let mut r = RECT::default();
+                        GetClientRect(h, &mut r);
+                        if LOCAL.get() == Some(&true) && dense::enabled(r.right, r.bottom) {
+                            if let Some((rows, i)) = HISTORY.lock().unwrap().as_ref() {
+                                dense::action(w, &rows[*i]);
+                            } else if let Some(s) = IMAGE
+                                .lock()
+                                .unwrap()
+                                .as_ref()
+                                .and_then(|f| f.report.as_ref())
+                            {
+                                dense::action(w, s);
+                            }
+                            InvalidateRect(h, null(), 0);
+                        }
+                    } else {
+                        navigate(h, w);
+                    }
                 }
                 0
             }
@@ -345,7 +423,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                         if let Some(report) = &f.report {
                             if let Some((rows, i)) = HISTORY.lock().unwrap().as_ref() {
                                 let mut s = rows[*i].clone();
-                                for key in ["system", "cpu", "memory", "ram", "recent"] {
+                                for key in
+                                    ["system", "cpu", "memory", "ram", "recent", "local", "ru"]
+                                {
                                     s[key] = report[key].clone();
                                 }
                                 s["archive"] =
@@ -426,6 +506,15 @@ pub fn shared(path: &std::path::Path, seconds: u64) -> Result<Vec<String>> {
         return Err("Share one private window with --image first".into());
     }
     Ok(arguments(d, seconds))
+}
+pub fn launch_tray() -> Result<()> {
+    if unsafe { FindWindowW(tray::class_name("Tray")?.as_ptr(), null()) }.is_null() {
+        Command::new(std::env::current_exe()?)
+            .arg("tray")
+            .creation_flags(0x08000000)
+            .spawn()?;
+    }
+    Ok(())
 }
 pub fn launch(args: &[String]) -> Result<()> {
     Command::new(std::env::current_exe()?)
@@ -578,6 +667,17 @@ pub fn run(file: PathBuf, args: &[String], test: bool, vm_dir: PathBuf) -> Resul
                     loop {
                         let mut report = monitor.sample(&dir);
                         report["local"] = serde_json::json!(true);
+                        report["ru"] = serde_json::json!(
+                            std::fs::read(dir.join("welcome-language")).is_ok_and(|b| b == b"ru")
+                        );
+                        if report["results"].is_array()
+                            && matches!(report["status"].as_str(), Some("running" | "paused"))
+                            && let Ok(v) = crate::read(&dir.join("queue-view.json"))
+                            && v["start"] == report["start"]
+                            && v["index"] == report["output"]
+                        {
+                            report["view"] = v;
+                        }
                         if tx
                             .send(Frame {
                                 report: Some(report),
@@ -661,14 +761,14 @@ fn font(size: i32, style: Style) -> HFONT {
     unsafe {
         let name = if crate::appearance::fonts() {
             match style {
-                Style::Time => "JetBrains Mono",
+                Style::Time | Style::Number => "JetBrains Mono",
                 Style::Title => "Onest SemiBold",
                 Style::Editorial => "Georgia",
                 _ => "Onest",
             }
         } else {
             match style {
-                Style::Time => "Consolas",
+                Style::Time | Style::Number => "Consolas",
                 Style::Title => "Segoe UI Semibold",
                 _ => "Segoe UI",
             }
@@ -760,7 +860,7 @@ impl Surface for Canvas {
                 | DT_END_ELLIPSIS
                 | DT_NOPREFIX
                 | DT_VCENTER
-                | if matches!(style, Style::Right) {
+                | if matches!(style, Style::Right | Style::Number) {
                     DT_RIGHT
                 } else if matches!(style, Style::Center) {
                     DT_CENTER
@@ -774,7 +874,13 @@ impl Surface for Canvas {
     }
 }
 fn draw(dc: HDC, r: RECT, s: &serde_json::Value) {
-    buffered(dc, r, |c| dashboard::draw(c, r.right, r.bottom, s))
+    buffered(dc, r, |c| {
+        if LOCAL.get() == Some(&true) && dense::enabled(r.right, r.bottom) {
+            dense::draw(c, r.right, r.bottom, s)
+        } else {
+            dashboard::draw(c, r.right, r.bottom, s)
+        }
+    })
 }
 pub(crate) fn buffered(dc: HDC, r: RECT, paint: impl FnOnce(&mut Canvas)) {
     let (w, h) = (r.right, r.bottom);
