@@ -43,6 +43,16 @@ fn installer_lifecycle() {
     let settings = dir.join("work/display.json");
     assert!(install().success());
     assert!(link.is_file());
+    // The local README must work without fetching artwork from GitHub.
+    let readme = fs::read_to_string(dir.join("README.md")).unwrap();
+    for asset in fs::read_dir("assets/readme").unwrap() {
+        let name = asset.unwrap().file_name();
+        let path = format!("assets/readme/{}", name.to_str().unwrap());
+        assert!(
+            readme.contains(&path) && dir.join(&path).is_file(),
+            "{path}"
+        );
+    }
     let chosen = match fs::read(&lang).unwrap().as_slice() {
         b"en" => b"ru",
         b"ru" => b"en",
