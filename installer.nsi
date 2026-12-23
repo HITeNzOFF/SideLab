@@ -54,11 +54,16 @@ LangString Busy ${LANG_RUSSIAN} "Нет доступа к $R0. Закройте 
       ${If} $2 = 0
         ${IShellLink::GetPath} $0 '(.r3,${NSIS_MAX_STRLEN},0,4).r2'
         ${If} $2 = 0
-        ${AndIf} $3 == "$INSTDIR\SideLabUI.exe"
-          ${IShellLink::GetArguments} $0 '(.r3,${NSIS_MAX_STRLEN}).r2'
-          ${If} $2 = 0
-          ${AndIf} $3 == ""
-            StrCpy $5 1
+          ; TEMP can contain an 8.3 alias while the shell returns the long path.
+          GetFullPathName $6 "$INSTDIR\SideLabUI.exe"
+          GetFullPathName $7 "$3"
+          ${If} $6 != ""
+          ${AndIf} $6 == $7
+            ${IShellLink::GetArguments} $0 '(.r3,${NSIS_MAX_STRLEN}).r2'
+            ${If} $2 = 0
+            ${AndIf} $3 == ""
+              StrCpy $5 1
+            ${EndIf}
           ${EndIf}
         ${EndIf}
       ${EndIf}

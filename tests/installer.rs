@@ -91,5 +91,9 @@ fn installer_lifecycle() {
     assert!(uninstall().success());
     assert_eq!(fs::read(&settings).unwrap(), saved);
     assert_eq!(fs::read(&lang).unwrap(), chosen);
-    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    let remaining = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect::<Vec<_>>();
+    assert_eq!(remaining, [std::ffi::OsString::from("work")]);
 }

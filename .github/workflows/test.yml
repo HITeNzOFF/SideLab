@@ -20,6 +20,8 @@ jobs:
       - name: Test silent installation, upgrade and removal
         shell: pwsh
         run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
           $env:MAKENSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           if (!(Test-Path -LiteralPath $env:MAKENSIS)) {
             choco install nsis --yes --no-progress
